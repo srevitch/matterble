@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Matter commissioning runs entirely over BLE: no Google APIs. The network permission below is the one
+         question asked of the joined device over its new network, not a transport this app commissions over. -->
+    <uses-feature
+        android:name="android.software.bluetooth_le"
+        android:required="true" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+
+    <!-- Provisioning is Bluetooth-only, but a run asks the joined device a network question (its Matter port) and
+         handing a fabric to Home Assistant's server later would need the same thing. Android refuses an app
+         sockets it has no INTERNET declaration for, and GrapheneOS shows no Network toggle for an app that never
+         asked for one - which is how every probe in this project's history died with EPERM. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- API 31+ BLE permissions. neverForLocation: a Matter advertisement carries no geometry, so reading one is not
+         a read of where the phone is. The location permission this app does ask for belongs to the Wi-Fi scan below
+         and to nothing here. -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <!-- The Wi-Fi state is where both Wi-Fi answers on this screen come from: the name of the network the phone is on
+         pre-fills a field, and the list of names a scan left behind answers the picker. Both are read, never set. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+
+    <!-- Asking the radio for a scan counts as a change of state to the Wi-Fi service: `startScan` is answered
+         `SecurityException` by a build that holds no such declaration, which is a normal permission and so a grant the
+         person never sees and GrapheneOS shows no toggle for. Declared because *Nearby networks* asks the radio instead
+         of quoting an hour-old cache back at a form being filled in now. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+
+    <!-- Browsing for Home Assistant's own mDNS announcement needs the multicast group joined, which is what a
+         MulticastLock asks Android for. A normal permission, so it is a declaration and never a dialog — and unlike
+         the Wi-Fi scan it costs no location, because an announcement says where a server is and nothing about where
+         the phone is. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+
+    <!-- Held for the length of a run: the screen may sleep while the device joins a network and the commit is
+         sent, and a phone that revokes a sleeping app's network turns a commit that never left the phone into a
+         run that reports the device as unreachable. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- A sign-in's second half announces itself (see [app.matterble.ui.SignInLegService]) because the phone is waiting
+         on a person standing in another app's window. From API 33 Android creates that notification and drops it
+         without this grant: the audit found the channel in `dumpsys` and zero records for the package, which is a
+         status no screen ever showed. It is asked for at the press whose wait it describes, not at launch. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- A sign-in's second half runs as a foreground service: the browser carries the password, so the app that has
+         to spend the code handed back to it is the background app, and this phone keeps a backgrounded app off local
+         addresses. `specialUse` because it is neither queued data sync nor media. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- The one background-activity-launch exemption the platform on this bench honored for bringing the app
+         back after a Home Assistant sign-in, where PendingIntent grants were measured to end in `BAL_BLOCK`
+         (see [app.matterble.ui.bringForwardGrant]); without the grant the sign-in still completes and the trail
+         says the window may not come back by itself. Nothing is drawn over anything else. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- *Nearby networks* answers from Wi-Fi scan results, and Google's own guide (develop/connectivity/wifi/wifi-permissions)
+         is explicit that "several Wi-Fi APIs require the ACCESS_FINE_LOCATION permission, even when your app targets
+         Android 13 or higher", naming getScanResults() and startScan() among them. NEARBY_WIFI_DEVICES does not replace
+         that on 33; it replaces the location *toggle* in the settings UI, which is a different thing from replacing the
+         permission the scan APIs check. Measured on a Pixel 6a running the installed debug build: the nearby-devices
+         grant reads `granted=true` in dumpsys while WifiService refuses both calls — "UID … has no location permission".
+         The `neverForLocation` flag formerly on the declaration below is the other half of the same misreading: the flag
+         is only a promise that the app will not derive where it is from the Wi-Fi it reads, and the
+         `maxSdkVersion="32"` cap Google recommends on the location declaration is for apps that never *read* scan
+         results. This app reads them, so location is the price — declared without a cap,
+         and asked for alongside the nearby-devices permission at runtime. `neverForLocation` stays on BLUETOOTH_SCAN
+         above, where it is true: a Matter advertisement carries no geometry and no scan of it is read as a position. -->
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <!-- Package visibility for a captive sign-in tab. Android 11 hides other apps' components from a query unless the
+         asking app declares what it is looking for, and the Custom Tabs client starts by asking the package manager
+         which browser serves `CustomTabsService` — undeclared, that answer is always "none" and the sign-in falls back
+         to a hand-off to whichever browser the person happens to have set as default. The entry names the service this
+         app binds, nothing more. -->
+    <queries>
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+    </queries>
+
+    <!-- Cleartext is allowed because the Home Assistant this app talks to is on the same LAN as the phone, and a
+         Matter commissioning server on the same network answers on http:// and ws:// more often than not. The access
+         token crosses that in the clear, which is the trade a home network makes; a server with a certificate is
+         reached over https:// and wss:// and nothing here stands in that way. -->
+    <application
+        android:allowBackup="false"
+        android:usesCleartextTraffic="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@style/Theme.MatterBle"
+        tools:ignore="DataExtractionRules">
+
+        <!-- The ignore above is asked for on every build and is not a leftover: Android 12 deprecated
+             `android:allowBackup` in favour of an `@xml` extraction-rules resource, and lint asks for that resource
+             whatever the policy is. This app's policy is one attribute — nothing is handed to backup or to a device
+             transfer — so the file lint wants would say nothing that `allowBackup="false"` does not already say. -->
+
+        <!-- `singleTop` is what makes a relaunch deliver `onNewIntent`; with the default mode the platform only brings
+             the existing instance to the front, so drive-mode extras on a running app were dropped on the floor. -->
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".ui.SignInLegService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="finishing a sign-in the browser was handed" />
+        </service>
+    </application>
+
+</manifest>

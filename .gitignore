@@ -1,0 +1,31 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+.kotlin/
+captures/
+.reference/
+.android/
+.omp/
+.agents/
+.scratch/
+**/__pycache__/
+
+# local test-device notes (credentials)
+TEST-DEVICE.md
+
+# local icon exploration
+docs/
+
+# local web-server credentials
+users.htpasswd
+
+# patch leftovers
+*.orig
+*.rej
+github-token.txt
+
+# local package signing material
+.signing/
+keystore.properties

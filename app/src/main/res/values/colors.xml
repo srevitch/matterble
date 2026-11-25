@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The launcher icon's background layer: deep blue, because a white mark on it clears
+         4.9:1 and the tile stays separable on a dark launcher grid and on a dark wallpaper —
+         the navy this slot carried before was the launch-screen colour, and on a dark theme it
+         disappeared into the wall behind the grid. Home Assistant's own blue (#03A9F4) is the
+         other candidate and was not taken: it is a brighter, greener blue than anything in this
+         app's own dynamic scheme, and the icon is the one thing here with a fixed palette. -->
+    <color name="ic_launcher_background">#1B4FD8</color>
+    <!-- The one status colour the palette is not asked to supply. This app paints from a dynamic scheme taken from
+         the wallpaper, so a scheme slot cannot promise a green to a person reading a thing as good or bad by its
+         colour — and `primary`, the slot the rest of the app reads as *worked*, is the colour the button above it is
+         painted in, which makes a good answer look like part of the control. Dark mode carries its own value under
+         `values-night/`, because the same green that reads on a light card reads as mud on a dark one. -->
+    <color name="status_success">#1B6B3C</color>
+</resources>

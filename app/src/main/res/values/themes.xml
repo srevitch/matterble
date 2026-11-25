@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose draws everything; the platform theme only has to be chrome-free, and chrome-free has to be said
+         rather than assumed: a DayNight parent carries an action bar and a window title, which edge-to-edge then
+         paints over — `enableEdgeToEdge` puts the content behind the status bar while the decor keeps the top inset
+         for its own bar, so the content is told there is no top inset at all and every screen's first line lands
+         under an opaque, non-scrolling strip. There is no DayNight `NoActionBar` parent to inherit instead, so the
+         two attributes are the only way to have the mode and not the bar.
+
+         The parent follows the system, and so does the window background — a hard black here is what a light-mode
+         launch flashes, because the frame painted before the first frame is drawn is this colour and not the mode's.
+         A Light parent was worse still: it asks a light status bar to draw its icons on black. -->
+    <style name="Theme.MatterBle" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

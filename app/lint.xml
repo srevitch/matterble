@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- AAPT2 only parses an `<adaptive-icon>` resource when it sits under a `-v26` qualifier, so
+         `mipmap-anydpi-v26` cannot be merged into `mipmap-anydpi` despite minSdkVersion 31 (verified:
+         without the qualifier the linker reports "resource mipmap/ic_launcher not found"). Lint's
+         ObsoleteSdkInt advice is a false positive for this one folder, so it is downgraded rather
+         than the layout being broken. -->
+    <issue id="ObsoleteSdkInt" severity="information" />
+</lint>

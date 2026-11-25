@@ -1,0 +1,501 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Matter BLE Provisioner</string>
+
+    <!-- Step 1: scanning -->
+    <string name="title_scan">Nearby Matter devices</string>
+    <string name="body_scan_hint">Put the device into pairing mode first — on most hardware that means a factory reset.</string>
+    <string name="state_scanning">Scanning…</string>
+    <string name="state_scan_stopped">Scan stopped</string>
+    <string name="title_bluetooth_off">Bluetooth is switched off</string>
+    <string name="body_bluetooth_off">Matter devices are found over Bluetooth Low Energy, so the scan resumes by itself as soon as it is on. A phone that has been idle for a few minutes may switch the radio off on its own; this app never turns it off.</string>
+    <string name="action_enable_bluetooth">Turn on Bluetooth</string>
+    <string name="empty_no_devices">No Matter devices found yet. Keep the device powered and in pairing mode.</string>
+    <string name="action_rescan">Rescan</string>
+    <string name="title_permission">Bluetooth permission needed</string>
+    <string name="body_permission">This app only scans BLE advertisements to find commissionable Matter devices. Nothing leaves the phone except BLE frames, and location is not involved: the scan declares neverForLocation, so no position is ever derived.</string>
+    <string name="action_grant_bluetooth">Allow Bluetooth</string>
+
+    <string name="desc_back">Back</string>
+
+    <!-- Step 2: pairing code -->
+    <!-- The label names the box, the sentence under the title states the shapes, and the refusals below both quote
+         what was actually typed back: the shape a person has to compare against an instruction they may not have
+         read is the one thing the screen can still say usefully. -->
+    <!-- Not the screen title again: the box needs a name of its own, and *Pairing code* is already printed above it. -->
+    <string name="title_setup_code">Pairing code</string>
+    <string name="body_setup_code">Paste the QR text starting with MT: or type the manual code from the device label (11 or 21 digits).</string>
+    <string name="hint_setup_code">MT:K01… or 34970112332</string>
+    <string name="label_setup_code">Code from the device or its card</string>
+    <string name="error_setup_code_digits">That is %1$d digits. A manual pairing code is 11, or 21 when the label prints the vendor, product and serial with it; anything else has to be QR text starting with MT:.</string>
+    <string name="error_setup_code_shape">That is neither QR text starting with MT: nor a run of digits. The code is printed on the device or on its card, not in the phone\'s own notes.</string>
+    <!-- The third check is not a refusal of the text - it parsed, and a code can be right with the selection wrong - so
+         it wears the advisory colour and invites the same press again. The number quoted is the device's, because the
+         code's is already standing in the field. -->
+    <string name="warn_setup_code_discriminator">This device advertises discriminator %1$d and that code names another one. Press Continue again to use the code anyway, or go back and choose the device the code is printed on.</string>
+    <string name="warn_setup_code_vendor_product">That code names a different vendor and product than this device advertises. Press Continue again to use it anyway.</string>
+    <!-- The field filled itself, so the line under it carries the one fact that says whether to trust it: when this
+         phone verified that code against this device. -->
+    <string name="note_setup_code_kept">Filled from the code this phone kept for this device, verified %1$s.</string>
+    <!-- Whether the next press walks to the network form or straight to a run over what this phone keeps. Asked here
+         rather than on the form because it is an answer about the form's existence, and it belongs to this device flow
+         rather than to the phone. -->
+    <string name="checkbox_customize_commissioning">Customize commissioning settings</string>
+    <!-- The box is greyed because the answer is not the reader's to give on this phone: nothing is kept that a run
+         could be started on. A locked control owes more than the fact that it is locked, so the line under it names
+         the two places a network can be kept — the form this press is about to open, and the tab in the bar below —
+         rather than leaving the reader to guess which of them holds the way out. -->
+    <string name="note_commissioning_settings_forced">No network is kept on this phone, so this run stops for the Wi-Fi form. Save one there — or on the Settings tab — and this becomes your choice.</string>
+    <!-- The box was unticked and there was nothing kept to commission with. The form is where such a press has to go
+         anyway; this line says why it did, so a control that appears not to have worked is not a broken control. -->
+    <string name="note_commissioning_settings_missing">This phone keeps no network to commission with, so this press went to the form.</string>
+    <!-- The row that named the device also carried the signal it was heard at, and repeated that whole sentence here
+         with a different, older signal figure in it. This line names the device and stops. -->
+    <string name="label_selected_device">Selected device: %1$s</string>
+    <string name="label_signal">%1$d dBm</string>
+    <string name="action_continue">Continue</string>
+    <!-- The camera is the field's own trailing control now, so this label is read rather than read off a button. -->
+    <string name="action_scan_qr">Scan QR code</string>
+    <string name="action_scan_wifi_qr">Scan network QR code</string>
+
+    <!-- QR camera -->
+    <string name="body_qr">Point the camera at the Matter pairing QR code on the device or its packaging.</string>
+    <string name="body_qr_wifi">Point the camera at the Wi-Fi QR code — the label on the router, or the one its admin page shows. Name, password and whether the network broadcasts are all read from it.</string>
+    <string name="action_close">Close</string>
+
+    <!-- Step 3: Wi-Fi form -->
+    <string name="title_wifi">Wi-Fi network</string>
+    <string name="body_wifi">The device will join this network. The password never leaves this phone except inside the provisioning command.</string>
+    <string name="notice_stored_saved">Saved. The password sits in this app\'s own storage on this phone until something overwrites it.</string>
+    <string name="notice_stored_replaced">Saved over the network this phone had kept.</string>
+    <string name="notice_stored_loaded">Loaded what this phone keeps. Country code and device location kept their own values.</string>
+    <string name="error_stored_empty">Nothing is kept on this phone yet. Fill the form, then save it here.</string>
+    <string name="label_ssid">Network name (SSID)</string>
+    <string name="label_passphrase">Password</string>
+    <string name="action_show_password">Show the password</string>
+    <string name="action_hide_password">Hide the password</string>
+    <string name="note_raw_hex_key">This is a 64-character hexadecimal key, so the device uses it as the key itself instead of working one out from a password. It is what a router exports, and nothing readable is kept afterwards.</string>
+    <string name="label_country">Country code</string>
+    <string name="hint_country">e.g. DE</string>
+    <string name="header_location">Device location</string>
+    <string name="option_location_indoor">Indoor</string>
+    <string name="option_location_outdoor">Outdoor</string>
+    <string name="option_location_either">Indoor or outdoor</string>
+    <string name="note_location">Declared as the specification asks (§11.10.7.4). What the device publishes as its own capability is read only to explain a refusal, and the run\'s trail then quotes both sides.</string>
+    <string name="option_security_wpa">WPA2 / WPA3</string>
+    <string name="option_security_open">Open</string>
+    <string name="label_hidden_network">Hidden network</string>
+    <string name="action_use_current">Use current network</string>
+    <!-- The two names come back quoted exactly as the person met them, because the whole question is which of two
+         networks they meant; the answer buttons are the two things they can still choose. -->
+    <string name="prompt_use_current">This phone is on \"%2$s\"; this form says \"%1$s\". Use the network the phone is on and lose what was typed?</string>
+    <string name="action_use_it_anyway">Use it anyway</string>
+    <string name="action_keep_typed">Keep what I typed</string>
+    <string name="action_load_nearby">Nearby networks</string>
+    <string name="label_nearby_scanning">Asking this phone\'s radio…</string>
+    <!-- Both listings name whose radio produced them. The two answers arrive by different routes — one costs this
+         phone a location grant, the other is a command to the device — and a screen that calls both *nearby networks*
+         leaves a person to guess which permission they just handed over for nothing. -->
+    <string name="header_nearby">Networks this phone\'s radio heard</string>
+    <string name="note_nearby_ask">This press asks this phone for a scan of its own, which is a question about this phone and not about the device beside it.</string>
+    <string name="action_start_provisioning">Start provisioning</string>
+    <string name="disclosure_more_options">More commissioning options</string>
+    <string name="checkbox_auto_handoff">Hand off to Home Assistant</string>
+    <string name="error_ssid_missing">Enter the network name.</string>
+    <string name="warn_enterprise_ssid">This network is 802.1X, which a password cannot unlock. The device may join using credentials it already has for this name.</string>
+    <string name="error_passphrase_missing">Type the password, or choose Open above if the network has none.</string>
+    <string name="error_passphrase_length">The device cannot read a password of this length. Use 8 to 63 characters, or a 64-character hexadecimal key.</string>
+    <string name="error_country_invalid">Country code must be two letters, e.g. DE.</string>
+    <string name="error_ssid_undisclosed">Android would not reveal the connected network name to this app. Type it, or load nearby networks instead.</string>
+    <!-- *Nearby networks* came back with nothing, and which nothing it was is something the person can act on: the
+         permission refusal names the one setting on this phone that would change the answer, the two scan refusals name
+         a radio and a wait, and only a scan that finished and saw nothing says anything about the room. Naming the typed
+         name in each is deliberate — the picker is a convenience, and the field above it never stopped working. -->
+    <string name="error_nearby_permission_denied">This phone\'s Android will not share a Wi-Fi scan with this app until location is allowed for it. Type the network name, or allow location and press again.</string>
+    <string name="error_nearby_scan_refused">This phone\'s Wi-Fi service refused the scan that press asked for and had kept no names to hand over instead. Try again in a moment, or type the network name.</string>
+    <string name="error_nearby_scan_silent">The scan that press asked for did not answer within the few seconds this app waits for one, and the names the radio had kept were none. Type the network name, or try again.</string>
+    <string name="error_nearby_no_listing">The scan finished and this phone reported no networks at all. Type the network name instead.</string>
+    <!-- A camera scan of a router\'s network code, answered beside the control that asked. The fills name which of
+         the three outcomes this was, because the password field is masked and the security choice is not on screen
+         at all: what the code carried is the only news here. -->
+    <string name="notice_qr_filled">Filled the network and its password from the code. The country code and the device\'s location kept their own values.</string>
+    <string name="notice_qr_filled_open">Filled the network from the code, which says this network asks no password.</string>
+    <string name="notice_qr_filled_without_password">The code carried a network name and no password: type the key, or mark the network as open.</string>
+    <string name="error_qr_not_network">That code is not a Wi-Fi network code — scan the one on the router\'s label, or type the network in.</string>
+    <string name="error_qr_no_name">That code carried no network name. Type the name, or scan another code.</string>
+    <string name="error_qr_name_too_long">The name in that code is longer than the 32 characters a network name can be.</string>
+
+    <!-- Step 4: the run's own screen — the ring, the stop, and the failure card beside them. The ending is drawn here
+         too, under this ring, which is why the ending's own words sit below in the block README §"Usage" names. -->
+    <string name="title_progress">Commissioning</string>
+    <string name="body_progress_hint">Keep this app open and stay near the device.</string>
+    <string name="action_stop_run">Stop this run</string>
+    <string name="hint_stop_run">Stopping here only stops this phone. The device keeps waiting for the second app and takes the network back when its own countdown ends; letting this run finish is what puts that wait in the open, where the ending says what became of it.</string>
+    <string name="title_failed">Provisioning failed</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_fix_network">Change the network</string>
+    <string name="error_camera_failed">The camera did not start: %1$s</string>
+    <string name="label_security">Security</string>
+    <string name="action_back_scan">Back to scan</string>
+    <string name="header_run_left_behind">What this run left behind</string>
+
+    <!-- The steps a run reports, in this screen's words rather than the specification's; the count beside them is the
+         steps it intended, which is fewer on a run that was never going to commit. The ring is drawn to that same
+         figure and its percentage is what sits in the middle of it, so one number is stated two ways and not two
+         numbers that can disagree — and it counts steps the run has finished, so the figure reads nothing while the
+         first step is under way and 100% only after the last one is behind the run. -->
+    <string name="label_steps_done">%1$d of %2$d steps done</string>
+    <string name="label_progress_percent">%1$d%%</string>
+    <string name="run_step_connecting">Connecting to the device over Bluetooth</string>
+    <string name="run_step_secure_channel">Setting up a secure session with the device</string>
+    <string name="run_step_reading_device">Reading what the device supports</string>
+    <string name="run_step_opening_transaction">Opening the commissioning transaction</string>
+    <string name="run_step_setting_region">Telling the device which country it is being used in</string>
+    <string name="run_step_scanning_networks">Asking the device which networks it can see</string>
+    <string name="run_step_sending_credentials">Sending the credentials for your network</string>
+    <string name="run_step_joining_network">Joining your network — this can take a minute</string>
+    <string name="run_step_installing_fabric">Giving the device its new identity</string>
+    <string name="run_step_committing">Asking the device to keep the network for good</string>
+    <string name="run_step_opening_window">Opening a commissioning window for the next app</string>
+    <string name="run_step_handing_off">Posting the hand-off and asking the server to come and take the device</string>
+    <string name="run_step_releasing_fabric">Waiting for the device to count a second administrator, then giving up this phone\'s fabric</string>
+
+    <!-- Step 5: the finish screen — a named state, the hand-off record, and the two controls that end a run -->
+    <string name="title_committed_open">Committed, hand-off open</string>
+    <string name="title_committed_lapsed">Committed, hand-off lapsed</string>
+    <string name="title_committed_no_window">Committed, nothing open</string>
+    <string name="title_removal_owed">Committed, second fabric in — removal owed</string>
+    <string name="title_cleaned_up">Committed and cleaned up</string>
+    <string name="title_cleaned_up_uncommissioned">Cleaned up; the device is back to uncommissioned</string>
+    <string name="title_committed_without_keys">Committed; this phone holds no keys</string>
+    <string name="title_staged_held">Staged, and held</string>
+    <string name="title_staged_given_up">Staged, then given up</string>
+    <string name="title_staged_close_refused">Staged; the device kept the transaction</string>
+    <string name="note_committed_open">The device joined your network and is committed: a reboot is a non-event and it answers on the LAN. Until Stage C it also sits on a throwaway fabric this app owns — a labelled temporary administrator in whatever ecosystem you use next. Hand the record below to the commissioner that will keep the device.</string>
+    <string name="note_committed_lapsed">The device is committed and reachable, and the hand-off window has closed on the device\'s own clock. Nothing else decayed: the network stays committed, and opening a window again costs no button press and no Bluetooth.</string>
+    <string name="note_committed_no_window">The device is committed and the throwaway fabric is installed, but no hand-off window is open. The network stays, and so does the fabric listed below until it is removed. Retrying from here is a network conversation, not a pairing-button press.</string>
+    <string name="note_removal_owed">The device reports more than one fabric, so the commissioner that was handed the record is in. The throwaway fabric can go now; that is this run ending, and the device stays on your network under the fabric that stayed.</string>
+    <string name="note_cleaned_up">The device took the fabric back: RemoveFabric answered, or the session dropped the way a device\'s does at the moment it deletes the fabric an answer was written against. Either way this phone keeps no record of the fabric it made, and the device stays commissioned on your network under the commissioner that kept it.</string>
+    <string name="note_cleaned_up_uncommissioned">The device took the fabric back and it was the last one this phone had keys to: the count it answered afterwards was zero. Back to uncommissioned is the honest meaning of undoing this run — the device kept the network settings it joined with, and a commissioner that wants it now has to use the device\'s original pairing code, because the record above belongs to the fabric that is gone.</string>
+    <string name="note_committed_without_keys">The device is operational on a fabric this phone has no keys to: the run reported no fabric back, or this app\'s storage was cleared after the commit. The device can still be handed on; removing this fabric from here needs the exported record pasted below, and factory-resetting the device is the last resort.</string>
+    <string name="note_staged_held">Nothing was committed: the network is staged as a trial and the device\'s own transaction decides how long it stands. The next commissioner has to arrive inside that time — after it lapses, retrying costs a press of the pairing button, and the staged network goes back with it.</string>
+    <string name="note_staged_given_up">This run ended the device\'s transaction, so the device took back the network it had only just been given and advertises itself as unclaimed again. Whoever presses a pairing button next can claim it — including this app.</string>
+    <string name="note_staged_close_refused">This run asked the device to end its transaction and the device refused the close: it was already holding a transaction of its own, and an arm that meets one is refused rather than obeyed. So the network this run staged stays tentative until that timer expires, and the next commissioner has to wait that out rather than be refused by a device it cannot reach.</string>
+    <string name="label_joined">Joined network: %1$s</string>
+    <!-- The device that accepts the join command and publishes no join state leaves this app holding only the
+         command's word. Saying *Joined* over that quotes this app; saying what was sent quotes the wire. -->
+    <string name="label_joined_unconfirmed">The device was asked to join %1$s and never said which network it took</string>
+    <string name="label_port_open">The device answered port %1$d over the network, so the next commissioner can reach it there</string>
+    <string name="label_port_refused">The device\'s address answered at the IP layer but binds nothing at TCP %1$d; Matter runs over UDP, so this is evidence about the route, not about the device</string>
+    <string name="label_port_silent">Nothing answered port %1$d at the device address: the firmware may never have bound the port, or the device has left the network already</string>
+    <string name="label_port_unreachable">This phone could not put a packet on the way to port %1$d at the device address, so the question never reached the device</string>
+    <string name="label_port_denied">This app may not use the network, so the question about port %1$d was never asked: enable it under App info, Permissions, Network</string>
+    <string name="note_port_vantage">asked by this phone, not by the server that will commission next</string>
+
+    <!-- The hand-off record: printed in full, copied as one blob -->
+    <string name="body_no_record">No hand-off record came from this run: the device may publish no window command, or Stage B was never reached. What the next commissioner needs is the device\'s address and the pairing code from the device\'s label.</string>
+    <string name="body_handoff_basic">Nothing new to copy. This hand-off carries the device\'s own passcode and its factory discriminator — a basic window restores those, and a run that staged and held never replaced them — so what the next commissioner needs is the code from the device\'s label plus the address in this record. That is the whole hand-off.</string>
+    <string name="action_copy_record">Copy the record</string>
+    <string name="action_copy_code">Copy the pairing code</string>
+    <string name="action_finish_in_ha">Finish in Home Assistant</string>
+    <string name="note_handoff_unparsed">The run\'s own outcome stands — this is about the text that arrived, not about the device.</string>
+
+    <!-- The fabrics this phone holds, and Stage C against them -->
+    <string name="label_fabric_on_device">Fabric index %1$s still on the device — removing it is Stage C; forgetting it here leaves it until the device is factory-reset</string>
+    <string name="label_fabric_off_device">Nothing on the device any more — this record is a receipt now</string>
+    <string name="label_fabric_busy">Stage C is on the wire.</string>
+    <string name="label_window_busy">Opening a commissioning window again is on the wire.</string>
+    <string name="label_fabric_unreadable">A stored fabric record this build cannot read (%1$s): %2$s</string>
+    <string name="note_fabric_unverified">No fabric count has been read from the device since this record was written, so the window and removal controls are hidden; a run against the device is what reads it back.</string>
+    <string name="action_reopen_window">Open the window again</string>
+    <string name="action_remove_fabric">Remove the temporary fabric</string>
+    <string name="action_remove_kept_fabrics">Remove the kept fabrics</string>
+    <string name="action_forget_device">Forget this device</string>
+    <string name="action_remove_anyway">Remove it anyway</string>
+    <string name="action_forget_anyway">Forget anyway</string>
+    <string name="label_import_record">Paste an exported fabric record</string>
+    <string name="action_import_record">Import fabric record</string>
+    <string name="action_import_replace">Replace the kept record</string>
+    <string name="notice_fabric_kept">Kept %1$s in this app\'s own storage. Clearing storage or uninstalling now orphans the fabric that is on the device.</string>
+    <string name="notice_handoff_copied">Copied as one blob.</string>
+    <string name="notice_pairing_code_copied">Copied as the scannable text — what a commissioner\'s paste field takes.</string>
+    <string name="notice_manual_code_copied">Copied as the manual digits — this record has nothing scannable to give.</string>
+    <string name="notice_import_kept">Imported %1$s; Stage C can act on it from here.</string>
+    <string name="notice_import_held">%1$s is already kept here. Import anyway only if the pasted record knows more — a newer address, or the index the device named.</string>
+    <string name="notice_import_refused">That is not a fabric record: %1$s</string>
+    <string name="notice_forget_needs_abandonment">Fabric index %1$s is still on the device. Forgetting it here leaves that fabric until the device is factory-reset — press again to accept that.</string>
+    <string name="notice_forget_abandoned">Forgot %1$s. The fabric stays on the device, and only a factory reset removes it now.</string>
+    <string name="notice_forget_clean">Forgot %1$s, which the device no longer held.</string>
+    <string name="notice_fabric_absent">This phone holds no such fabric any more.</string>
+    <string name="notice_removal_done">The device answered RemoveFabric and this phone keeps no record of the fabric. An operational browse of the device is the second opinion.</string>
+    <string name="notice_removal_all_cleared">Every fabric here is one this phone stops claiming. Where the record carried no index the keys came off this phone alone, so the device keeps its fabric until it is factory-reset.</string>
+    <string name="notice_removal_refused">The device refused the removal: %1$s</string>
+    <string name="notice_removal_unreachable">The device could not be reached over the network: %1$s — the address in the record may be stale.</string>
+    <string name="notice_window_reopened">A commissioning window is open again on the fabric this phone keeps. The record above is the new one, and it stops at the deadline that record carries.</string>
+    <string name="notice_window_refused">The device refused to open a window again: %1$s. The fabric, the address and the record above are unchanged — re-running Stage B costs nothing but the attempt.</string>
+
+    <string name="label_network">Network</string>
+    <string name="label_fabric">This phone\'s fabric</string>
+    <string name="label_window">Commissioning window</string>
+    <string name="label_window_time_left">Time left</string>
+    <string name="note_window_deadline">The next commissioner has to arrive inside this deadline. The device closes the window on its own clock, not this phone\'s.</string>
+    <string name="note_window_lapsed">Opening another one costs no press and no button, because this phone keeps the fabric the window is opened on.</string>
+    <string name="label_window_none">Nothing open. The next commissioner has to be handed the device: a press, or an unchanged passcode.</string>
+    <string name="label_window_staged">Nothing open, and nothing could be: this run staged the network without committing it, so the next commissioner has to repeat the run.</string>
+    <string name="label_reopen_no_fabric">Open the window again — needs a fabric</string>
+    <string name="header_pairing_code">Pair this device</string>
+    <string name="desc_qr_symbol">Pairing code as a QR symbol</string>
+    <string name="body_qr_unrendered">This record carries no scannable text — only the digits below, which are the less capable form of the same code.</string>
+    <string name="note_code_capitalisation">Lowercase and uppercase scan alike; they are not two codes.</string>
+    <string name="action_save_image">Save as image</string>
+    <string name="note_ipv4_only">IPv4 only. A commissioner that prefers IPv6 will fail against this in a way that looks like a dead device.</string>
+    <string name="label_network_no_address">The device reports no address: it serves no GeneralDiagnostics cluster, so the next commissioner has to find it by browsing.</string>
+    <string name="action_copy_addresses">Copy every address</string>
+    <plurals name="label_more_addresses">
+        <item quantity="one">%1$d other address, which a commissioner picks by family — list it rather than guess which one it will try.</item>
+        <item quantity="other">%1$d other addresses, which a commissioner picks by family — list them rather than guess which one it will try.</item>
+    </plurals>
+    <string name="label_fabric_held">This phone holds the keys and the device counts the fabric: %1$s. Removing it is Stage C.</string>
+    <string name="label_fabric_read_before_install">The device counts no fabric, which refutes nothing: the count was read before this run installed its own.</string>
+    <string name="label_fabric_none_kept">Nothing is kept on this phone: a run that commits leaves one record here, and this screen is standing without one.</string>
+    <string name="label_fabric_orphan">The device counts fabrics this phone holds no record of: an exported hand-off record is the only way back in, and factory-resetting the device is the last resort.</string>
+    <string name="note_removal_uncommissioned">Removing every fabric here returns the device to uncommissioned rather than handing it on: the count says this phone\'s records are the only ones it has. Press again to accept that, or hand the device to a commissioner first.</string>
+    <string name="label_removal_row">%1$s at %2$s — %3$s</string>
+    <string name="action_show_details">Show the raw record</string>
+    <string name="action_hide_details">Hide the raw record</string>
+    <string name="title_forget_owed">This phone is the only record that fabric has</string>
+    <string name="action_keep_record">Keep it</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="notice_window_no_fabric">Nothing to open a window on: this phone holds no fabric to run Stage B over.</string>
+    <string name="notice_window_ambiguous_fabric">More than one kept fabric could be the one; the ids are listed above, and this screen acts on one.</string>
+    <string name="notice_removal_confirm_owed">A device refused to be cleared because clearing it uncommissions it. The answer above names it.</string>
+    <string name="notice_removal_nothing_kept">Nothing to remove: this phone holds no fabric record.</string>
+    <string name="notice_removal_part">Some fabrics came off the wire and some did not; the rows above say which. This phone keeps only the ones that did.</string>
+    <!-- A removal receipt read as a whole, and each of its rows read as a sentence. The headline is the count of what
+         this phone no longer claims, because the rows underneath are the only account of what the wire answered; a
+         summary that outlives its own receipt is how this screen came to advertise a fabric as still removable after
+         printing that the device would not take it back. The verdicts are worded for what the reader owes next, which
+         for a device that answered and did not know these keys is nothing at all — not another press. -->
+    <string name="label_fabric_receipt_cleared">Every fabric this phone claimed is off the device (%1$d of %2$d).</string>
+    <string name="label_fabric_receipt_kept">The device took none of the %2$d fabrics this phone claimed; the rows below say what each one answered, and this phone still holds their keys.</string>
+    <string name="label_fabric_receipt_partial">%1$d of %2$d fabrics came off; the rest are still claimed here, and the rows below say what each one answered.</string>
+    <string name="verdict_removed">removed</string>
+    <string name="verdict_already_gone">already gone from the device</string>
+    <string name="verdict_forgotten">keys dropped here, fabric left on the device</string>
+    <string name="verdict_unreachable">out of reach — nothing answered the port, so this is worth another press once the device is</string>
+    <string name="verdict_no_identity">no CASE identity in the record, so this phone cannot prove who it is to the device</string>
+    <string name="verdict_reset">answered, and no longer trusts these keys — the device was probably reset, so pressing again cannot help</string>
+    <string name="verdict_refused">refused the command</string>
+    <string name="verdict_confirm_owed">waiting on agreement that removing it uncommissions the device</string>
+    <string name="action_drop_claim">Stop claiming this one</string>
+    <string name="notice_fabric_claim_dropped">This phone no longer claims that fabric; the device keeps whatever keys it still holds.</string>
+    <string name="notice_addresses_copied">Those addresses are on the clipboard.</string>
+    <string name="notice_addresses_none">The device named no reachable address, so there was nothing to copy.</string>
+    <!-- Re-sending a refused hand-off from the row that names the deadline, and the ask that stands in front of
+         forgetting a row. The record a run left behind is a thing a person can still do something about while the
+         window it names stands, and the row is the only place it survives a restart. Both labels are the act by
+         itself: the row this dialog is open on already says what is meant and until when. -->
+    <string name="action_resend_handoff">Resend</string>
+    <string name="action_forget_row_anyway">Forget it</string>
+    <string name="confirm_forget_entry">This phone will forget this run — its device address, window deadline and hand-off record go with it. Press again to let it.</string>
+    <string name="notice_ha_record_unkept">That run kept only its pairing code, not the record a server reads. Copy the row and hand the code over by hand.</string>
+    <string name="notice_pairing_saved">Saved as %1$s in the shared Download collection.</string>
+    <string name="notice_pairing_save_failed">The image did not reach shared storage: %1$s</string>
+    <string name="notice_unplanned">An answer this screen has no words for.</string>
+    <string name="notice_window_unreachable">The device could not be reached to open a window: %1$s — the address the record names may be stale.</string>
+
+    <!-- The bottom bar. Three tabs, and each label is a noun: what is behind it, not what it does. -->
+    <string name="tab_commissioning">Commission</string>
+    <string name="tab_settings">Settings</string>
+    <string name="tab_history">History</string>
+
+    <!-- Settings: the kept network -->
+    <string name="title_settings">Settings</string>
+    <string name="body_settings">What this phone keeps, and where it hands a commissioned device on to. Nothing here reaches a device until a run uses it.</string>
+    <string name="header_stored_network">Saved network</string>
+    <string name="note_settings_network">These three answers write the set this phone keeps — the one a run starts on when the network is not asked for. What you type into a form stays there until *Save*.</string>
+    <string name="action_save_settings_network">Save</string>
+    <string name="action_reload_settings_network">Revert</string>
+    <string name="action_forget_stored_network">Forget</string>
+    <string name="notice_stored_forgotten">Forgot it. The commissioning form keeps whatever was typed into it.</string>
+
+    <!-- Settings: pairing with Home Assistant. The address is heard on the LAN and the credential comes back from the
+         instance\'s own sign-in page, so neither is a field a person fills. The token is all that is left under the
+         disclosure, because a hand-off is an event fired over the socket that token pays for. -->
+    <string name="header_home_assistant">Home Assistant</string>
+    <string name="body_home_assistant">A run ends by leaving a commissioning window open on the device and writing a hand-off record. With a server paired here, the run fires that record as an event on the instance\'s own bus, asks over that same socket to commission the device, and gives up this phone\'s fabric once the device says a second administrator has arrived. Leave it off and the record stays where it has always been — on the run\'s ending, for you to copy.</string>
+    <string name="label_ha_url">Server address</string>
+    <string name="hint_ha_url">http://homeassistant.home:8123</string>
+    <string name="label_ha_token">Access token</string>
+    <string name="hint_ha_token">usually paired for instead — a long-lived token, sent as Bearer</string>
+    <string name="card_ha_connected">Connected to Home Assistant</string>
+    <string name="card_ha_host">Host: %1$s</string>
+    <string name="tag_ha_version">Version: %1$s</string>
+    <string name="label_app_version">Version %1$s</string>
+    <string name="tag_ha_matter_yes">Matter integration: yes</string>
+    <string name="tag_ha_matter_no">Matter integration: no</string>
+    <string name="tag_ha_matter_unknown">Matter integration: not asked yet</string>
+    <string name="action_ha_disconnect">Disconnect</string>
+    <string name="action_ha_find">Find my Home Assistant</string>
+    <string name="action_ha_find_stop">Stop looking</string>
+    <!-- The section's prose follows what this phone can do: `body_ha_event` when it holds a token, and
+         `body_home_assistant` — the reading with nothing paired, since a named address with no credential behind it
+         can be reached and cannot be handed a device. -->
+    <string name="body_ha_event">This phone holds a token for this server, so a run fires the record as an event on the instance\'s own bus, asks over that same socket to commission the device, and gives up this phone\'s fabric once the device says a second administrator has arrived.</string>
+    <string name="action_ha_type">Type it in</string>
+    <string name="label_ha_discovering">Listening for Home Assistant announcements on this network…</string>
+    <string name="header_ha_found">Home Assistant on this network</string>
+    <string name="action_ha_connect_typed">Connect to that address</string>
+    <string name="note_ha_still_setting_up">This one announces version 0000.0.0 — a server still installing itself. A sign-in now would meet a landing page.</string>
+    <string name="label_handoff_event">Hand-offs fire the %1$s event on this server</string>
+    <string name="tag_ha_token_kept">token kept</string>
+    <string name="tag_ha_token_none">no token</string>
+    <string name="action_save_server">Save server</string>
+    <string name="action_forget_server">Forget the server</string>
+    <string name="notice_store_forget_owe">This phone will forget this network\'s password and identity. Press again to let it.</string>
+    <string name="notice_ha_forget_owe">This phone will forget this server and its token. Press again to let it.</string>
+    <string name="state_expanded">Expanded</string>
+    <string name="state_collapsed">Collapsed</string>
+    <string name="action_test_server">Test</string>
+    <string name="label_handoff_busy">Asking the server…</string>
+    <string name="notice_ha_saved">Saved. What you named here sits in this app\'s own storage on this phone and goes nowhere until a run sends it.</string>
+    <string name="notice_ha_forgotten">Forgot the server. Nothing is fired anywhere until you pair with one again.</string>
+    <!-- Two answers no live path produces. A hand-off used to be posted at an address as well as fired on the bus, and
+         Home Assistant answered an id no automation was registered for with `200` and no body, so a row a build before
+         this one wrote can carry either code. Each sentence below is the least that answer could claim, which is all
+         an old row is owed. -->
+    <string name="notice_ha_sent">The route took the post and answered. That is an answer from an address, not an automation saying it received the record.</string>
+    <string name="notice_ha_unacknowledged">The address took the post and said nothing back. Whether anything behind it read the record is not something this phone can see.</string>
+    <string name="notice_ha_reachable">That address answered: the server is there.</string>
+    <string name="notice_ha_test_ok">Success</string>
+    <string name="notice_ha_needs_credential">That address answered and wants a credential this phone does not hold. Nothing was refused, because nothing was offered: sign in to this server to hear the rest.</string>
+    <string name="notice_ha_no_token">A hand-off goes out over the instance\'s own socket, and this phone holds no token to open one. Sign in, or paste a long-lived token under More commissioning options.</string>
+    <string name="notice_ha_denied">The server answered and would not take it: it refused the token this phone offered.</string>
+    <string name="notice_ha_refused">The server heard the question and said no, in the words quoted underneath this.</string>
+    <string name="notice_ha_unreachable">Nothing answered at that address: wrong host, server down, or this phone is off that network.</string>
+    <string name="error_ha_url_missing">Name the server\'s address.</string>
+    <string name="error_ha_url_scheme">That address needs its scheme: http:// or https:// in front of the host.</string>
+    <string name="error_ha_url_host">There is no host in that address — a scheme alone is not a server.</string>
+    <string name="error_ha_url_space">That address has a space in it.</string>
+    <string name="notice_ha_not_configured">No server is configured, so there was nowhere to send it.</string>
+    <string name="notice_ha_take_sent">The server finished the commissioning it was asked to do and said it worked; what the device counts as its administrators is the sentence that follows.</string>
+    <string name="notice_ha_take_denied">The socket opened and the token was refused. These commands need a token that can administer Matter.</string>
+    <string name="notice_ha_take_refused">The server heard the command and said no, in the words quoted underneath this.</string>
+    <string name="notice_ha_take_unreachable">The socket opened and the command went out, and nothing came back before the wait ended: the address is not this socket, nothing is behind the command, or the server is still pairing.</string>
+    <string name="notice_ha_take_no_server">Nothing was asked: the settings name no server, so there was no socket to ask over.</string>
+    <string name="notice_ha_take_bad_url">That server address has no scheme a socket can be opened against — http(s):// or ws(s):// in front of the host.</string>
+    <string name="notice_ha_take_no_code">The record carried no pairing code, so there was nothing for a server to commission with.</string>
+    <string name="notice_ha_take_unclaimed">The server said the device was commissioned and the device never counted a second administrator, so this phone kept its fabric and Stage C is still owed.</string>
+    <string name="notice_ha_take_released">The device counted a second administrator, so this phone gave up the fabric this run installed.</string>
+    <!-- What the pairing answers with. A browse, a sign-in and an event are three different things asked of an
+         instance, and each answer here is written so the person can act on it from this screen. -->
+    <string name="notice_ha_connected">Paired. The token now on this phone is one this instance minted for this app, so it is revocable by name on its own Security page.</string>
+    <string name="notice_ha_fired">The record went out as an event on the server\'s own bus. An automation listening for that event name is what takes the device from here.</string>
+    <string name="notice_ha_fired_no_automation">The event went out and no automation answered inside the wait. The firing is the part that worked: this says nothing is written on the server yet, not that the hand-off failed — a run that goes on to ask this server over its own socket does not need an automation at all. Write one against the event name above if you want one told.</string>
+    <string name="notice_ha_matter_absent">This server has no Matter integration, so it cannot take a device. Add the integration over there; nothing on this phone needs changing.</string>
+    <string name="notice_ha_discovered">Home Assistant answered on this network.</string>
+    <string name="error_ha_discovery_empty">Nothing on this network announced itself as Home Assistant. Type the address instead: a browse does not cross a router, and some vendor firmware does not run one at all.</string>
+    <string name="error_ha_discovery_failed">The browse could not run: Android refused the multicast, or the Wi-Fi radio is off. Typing the address still works.</string>
+    <string name="notice_ha_landing_page">That server is still setting itself up — it announces version 0000.0.0, which is a landing page and not an instance yet. Sign in once it has finished.</string>
+    <string name="notice_ha_signin_cancelled">The sign-in never came back to this phone: the tab was closed, or the page was left half-finished. Pressing the instance again starts it over, and typing a token by hand is the way round a browser that will not carry an answer back.</string>
+    <string name="notice_ha_signin_failed">Home Assistant refused the sign-in, in the words quoted underneath this. Nothing this phone kept was changed by the attempt.</string>
+    <string name="notice_ha_signin_unreachable">Nothing answered at that address, so the browser stayed shut rather than spinning. A server can announce itself at an address only its own machine can reach; type the address you use yourself, below.</string>
+    <string name="notice_ha_signin_expired">The token this phone kept is refused — it expired, or it was revoked over there. Signing in again is one press.</string>
+
+    <!-- The foreground-service notification that covers a sign-in's second half: the phone is waiting on the person,
+         and says so in the words they would use. -->
+    <string name="channel_signin">Signing in</string>
+    <string name="title_signin_leg">Signing in to Home Assistant</string>
+    <string name="body_signin_leg">Finish the sign-in in the browser — this phone is waiting for it to come back.</string>
+    <!-- The leg as the screen states it: the wait the person is in, with the way out beside it. The address is quoted
+         because a sign-in can be pointed at an address the person typed themselves, and *waiting* that does not say
+         what it waits for is a status rather than an answer. -->
+    <string name="body_signin_leg_waiting">This phone is waiting for the browser to come back from %1$s. Nothing else on this screen is paused.</string>
+    <string name="action_give_up_signin">Give up</string>
+
+    <!-- The commissioning history -->
+    <string name="title_history">Commissioning history</string>
+    <string name="body_history">What this phone commissioned, newest first. A row is a run that ended, and it shows the device, the moment and the ending; press one for the whole record — the identity it saw, the network the device was given, and what the run left behind.</string>
+    <string name="empty_history">Nothing has finished a run on this phone yet.</string>
+    <string name="label_history_count">Keeping the newest %1$d runs of %2$d; older rows fall off the end.</string>
+    <string name="action_clear_history">Clear the list</string>
+    <string name="confirm_clear_history">This list is the only record these runs left on the phone. Press again to clear it.</string>
+    <plurals name="notice_history_cleared">
+        <item quantity="one">Cleared %1$d row.</item>
+        <item quantity="other">Cleared %1$d rows.</item>
+    </plurals>
+    <string name="notice_history_copied">Copied that row. The pairing code in it is a secret, so where you paste it matters.</string>
+    <string name="notice_history_forgotten">That row is gone. The fabric it names is still on this phone until Stage C removes it.</string>
+    <string name="notice_history_absent">This phone no longer holds that row: it was cleared, or it fell off the end.</string>
+    <string name="action_copy_entry">Copy</string>
+    <string name="action_forget_entry">Forget</string>
+    <string name="label_history_network">Network %1$s</string>
+    <string name="label_history_network_hidden">%1$s, hidden</string>
+    <string name="label_history_fabric">Fabric this phone holds: %1$s</string>
+    <string name="label_history_fabric_index">fabric index %1$s still on the device</string>
+    <string name="label_history_device_address">Device %1$s</string>
+    <string name="label_history_ble">Bluetooth %1$s</string>
+    <string name="label_history_discriminator">Discriminator %1$d</string>
+    <string name="label_history_pairing_code">Pairing code %1$s</string>
+    <string name="label_history_window_open">Hand-off window until %1$s</string>
+    <string name="label_history_window_lapsed">Hand-off window lapsed at %1$s</string>
+    <string name="label_history_code_spent">Code spent: this run took its own fabric back off the device, so the code it minted mints nothing and the window it stood on is gone</string>
+    <string name="outcome_failed">Provisioning failed</string>
+    <string name="outcome_unknown">An outcome this screen has no words for</string>
+    <string name="action_provision_another">Provision another device</string>
+    <!-- A run stopped by the person on this phone, which no finish screen state covers: the row is written for a run
+         that never reached a screen to be named by. -->
+    <string name="outcome_stopped">Stopped on this phone</string>
+
+    <!-- The introduction. Its own vocabulary on purpose: nothing here says stage, fabric, fail-safe or
+         hand-off, because the person reading it has not met those things yet and the words would only be
+         a wall. The screen ends on its controls: what a run costs is stated by the rows in front of the
+         person and, later, by the finish screen that reports it — not by prose under the button that
+         leaves the wizard, which nobody reaches before pressing it anyway. -->
+    <string name="title_setup">Initial Setup</string>
+    <string name="body_setup">This app puts a smart device onto your Wi-Fi and then hands it to the app that will keep it. Three things are worth settling here — each one is a question the run would otherwise ask in the middle of itself.</string>
+    <string name="header_setup_checklist">Setup</string>
+    <string name="row_bluetooth">Nearby-devices permission and Bluetooth</string>
+    <string name="row_bluetooth_todo">Needed to see any device at all; nothing else here can start without it.</string>
+    <string name="row_bluetooth_answered">Allowed, and Bluetooth is on.</string>
+    <string name="row_bluetooth_refused">The dialog was answered and the permission is still missing. Asking again is one press; once Android stops asking, this app\'s own settings page is the only way back.</string>
+    <string name="row_network">Device Wi-Fi Network</string>
+    <string name="row_network_todo">Say it now and no future run asks you for it again.</string>
+    <string name="row_network_answered">Kept on this phone: %1$s</string>
+    <string name="row_network_declined">Not kept, by your choice — every run will ask for it.</string>
+    <string name="row_server">Home Assistant Hand-Off</string>
+    <string name="row_server_todo">Optional. With it a run can pass the device on itself; without it you copy a code and paste it there.</string>
+    <!-- One sentence per state, because the introduction's row is the place a person reads what their own choice will
+         cost. A server this phone is signed in to can be handed the device and asked to come take it; a server named
+         with no token behind it can be reached and not handed anything. -->
+    <string name="row_server_answered_event">This phone will hand the device to %1$s over its own event bus and ask it there to come and take the device.</string>
+    <string name="row_server_answered_unsigned">%1$s is named, but this phone holds no token for it, so a run can reach that server and cannot hand it anything. Sign in to it.</string>
+    <string name="row_server_refused">Reached, and signed in to — but that app has no way to add a device yet, so a run would finish and the device would be turned down. The fix is on the server, not here.</string>
+    <string name="row_server_declined">No app named — the code is printed at the end of every run instead.</string>
+    <string name="setup_state_needed">Needed</string>
+    <string name="setup_state_answered">Answered</string>
+    <string name="setup_state_declined">Declined</string>
+    <string name="setup_state_refused">Refused</string>
+    <string name="action_setup_network">Add a network</string>
+    <string name="action_setup_network_change">Change the network</string>
+    <string name="action_setup_server">Name an app</string>
+    <string name="action_setup_server_change">Change the app</string>
+    <string name="action_setup_done">Done</string>
+    <string name="action_keep_none">Don\'t keep a network on this phone</string>
+    <string name="action_no_server">No app to hand to</string>
+    <string name="action_open_app_settings">Open this app\'s settings</string>
+    <string name="action_open_bluetooth_settings">Open Bluetooth settings</string>
+    <string name="action_setup_again">Show the introduction again</string>
+    <string name="advisory_bluetooth_auto_off">Your phone switches Bluetooth off after %1$d minutes of idle. Once a device is picked this app holds an open link to it, which is what that timeout asks about; before that pick, and whenever a device\'s firmware hands an idle link back, the radio can still go away part-way through a run and the run reports the device as unreachable.</string>
+    <string name="title_setup_network">Device Wi-Fi Network</string>
+    <string name="body_setup_network">What you save here is what the next run loads, so the password is typed once instead of every time a device needs it.</string>
+    <string name="title_setup_server">Home Assistant Hand-Off</string>
+    <string name="body_setup_server">Optional. With a server paired here, a run tells that server about the device, asks it to finish the pairing, and this phone steps out once the device says a second app has arrived. Without one the record stays where it has always been: on the run\'s ending, for you to copy.</string>
+    <!-- In front of a discard: the introduction's editors refill from storage the next time they open, so walking away
+         from a half-typed form really does cost the typing. Two sentences because each names the thing on screen. -->
+    <string name="title_setup_leave">Leave this form without what you typed?</string>
+    <string name="notice_setup_leave_network">The network typed here is not the one this phone keeps, and the next time this form opens it shows what the file holds. Save it first, or leave and type it again.</string>
+    <string name="notice_setup_leave_server">The address and the routing choice typed here are not the ones this phone keeps, and the next time this form opens it shows what the file holds. Save them first, or leave and type them again.</string>
+    <string name="action_leave_anyway">Leave it</string>
+    <string name="action_keep_typing">Keep typing</string>
+</resources>

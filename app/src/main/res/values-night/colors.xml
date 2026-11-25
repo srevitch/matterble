@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The same claim as the light value, lightened: on a dark surface a green dark enough to sit on a light card
+         disappears, and a status word has to be readable to say anything. -->
+    <color name="status_success">#7BD98A</color>
+</resources>

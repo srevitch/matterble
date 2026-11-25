@@ -1,0 +1,42 @@
+<!-- Launcher icon, foreground layer: a house with the commissioning broadcast inside it.
+     The ridge, the two walls and the base are one closed path, so the glyph has no line
+     caps anywhere — every junction is a round join. That is the reason the house is closed
+     rather than a roof laid over a separate body: where a wall met an eave in the open
+     version, the wall's round cap left a knob on the silhouette, and the eave line the
+     closed version removes is the same line that used to close the roof off from the walls.
+
+     One line weight throughout: the house is stroked at 10/3 dp and the broadcast's two
+     ribs are the same 10/3 dp wide, so the mark is a line drawing rather than a drawing
+     with an object glued into it. The dot is twice the weight across, which is what keeps
+     it reading as a dot rather than as a third rib.
+
+     Measured, so no part of this depends on a mask that is not ours to choose: the pitch is
+     42 degrees, the outermost painted point — round joins included — stands 32.1dp from the
+     canvas centre, inside the 66dp safe circle every launcher shape keeps. The broadcast sits
+     where the house is equally clear of it in every direction at once — scanned against the
+     house, its nearest paint stands 6.5dp from the base, 6.6dp from either roof slope and
+     7.6dp from either wall. That position is also the one that maximises the nearest gap, so
+     the mark reads as centred in the house rather than as sitting low against its floor.
+
+     The cost of the thin line, taken with eyes open: at the 32dp a launcher uses for a
+     badge or a recents row, this stroke is 0.99 device pixels, and under a pixel an
+     antialiaser paints partial alpha — the house will look fainter there, not thinner. It
+     is the same weight at every size and the shape still carries the read, which is the
+     trade; doubling it to 5dp puts 1.48px at 32dp on screen if that faintness ever bites. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M54.00,28.20 L76.00,48.00 L76.00,75.00 L32.00,75.00 L32.00,48.00Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.333"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <!-- One dot and two ribs, painted as one path: the thing this app does on the radio,
+         read from inside the home it is being done for. -->
+    <path
+        android:pathData="M50.67,63.50a3.33,3.33 0 1,0 6.66,0a3.33,3.33 0 1,0 -6.66,0ZM46.46,55.96A10.66,10.66 0 0 1 61.54,55.96L59.18,58.32A7.33,7.33 0 0 0 48.82,58.32ZM41.27,50.77A18.00,18.00 0 0 1 66.73,50.77L64.37,53.13A14.66,14.66 0 0 0 43.63,53.13Z"
+        android:fillColor="#FFFFFF" />
+</vector>
