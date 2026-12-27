@@ -4,6 +4,8 @@ import app.matterble.protocol.MatterException
 import app.matterble.protocol.cluster.DeviceJoinState
 import app.matterble.protocol.cluster.JoinVerdict
 import app.matterble.protocol.cluster.NetworkCommissioningStatus
+import app.matterble.protocol.cluster.NetworkId
+import app.matterble.protocol.cluster.NetworkTarget
 import app.matterble.protocol.cluster.verdictOn
 import app.matterble.protocol.testdev.SimulatedMatterDevice
 import app.matterble.protocol.credentials.MatterTlvCertificate
@@ -44,8 +46,7 @@ class JoinReportTest {
 
     private fun request(typed: String = ssid) = MatterProvisioner.Request(
         passcode = passcode,
-        ssid = typed,
-        passphrase = passphrase,
+        network = NetworkTarget.Wifi(typed, passphrase),
         country = country,
     )
 
@@ -119,7 +120,7 @@ class JoinReportTest {
         val result = MatterProvisioner(link) { events += it }.provision(request())
 
         assertEquals(ssid, device.connectedNetworkId, "the device did associate, so the run has to be on it")
-        assertEquals(ssid, result.ssid)
+        assertEquals(ssid, result.networkName)
         assertTrue(
             events.filterIsInstance<ProvisionEvent.Trace>()
                 .any { it.detail.contains("reports itself connected") },
@@ -185,14 +186,17 @@ class JoinReportTest {
     /** The verdict the report supports, without a wire under it. */
     @Test
     fun `the report says either what was joined, that something else was, or nothing at all`() {
-        val joined = DeviceJoinState(listOf(ssid), null, null, null)
-        assertEquals(JoinVerdict.Joined(ssid), joined.verdictOn(ssid))
+        val joined = DeviceJoinState(listOf(NetworkId.ofSsid(ssid)), null, null, null)
+        assertEquals(JoinVerdict.Joined(NetworkId.ofSsid(ssid)), joined.verdictOn(NetworkId.ofSsid(ssid)))
 
-        val elsewhere = DeviceJoinState(listOf(ssid), NetworkCommissioningStatus.AUTH_FAILURE, ssid, null)
-        assertEquals(JoinVerdict.JoinedElsewhere(typedSsid, ssid), elsewhere.verdictOn(typedSsid))
+        val elsewhere = DeviceJoinState(listOf(NetworkId.ofSsid(ssid)), NetworkCommissioningStatus.AUTH_FAILURE, NetworkId.ofSsid(ssid), null)
+        assertEquals(
+            JoinVerdict.JoinedElsewhere(NetworkId.ofSsid(typedSsid), NetworkId.ofSsid(ssid)),
+            elsewhere.verdictOn(NetworkId.ofSsid(typedSsid)),
+        )
 
-        val waiting = DeviceJoinState(emptyList(), NetworkCommissioningStatus.OTHER_CONNECTION_FAILURE, ssid, 255L)
-        assertEquals(JoinVerdict.StillNotJoined, waiting.verdictOn(ssid))
+        val waiting = DeviceJoinState(emptyList(), NetworkCommissioningStatus.OTHER_CONNECTION_FAILURE, NetworkId.ofSsid(ssid), 255L)
+        assertEquals(JoinVerdict.StillNotJoined, waiting.verdictOn(NetworkId.ofSsid(ssid)))
 
         // The cluster's own status is the only thing that reads as a credential; a driver number under an
         // association-level status is the driver's opinion of a radio, not of a password.
@@ -211,7 +215,7 @@ class JoinReportTest {
         val reading = DeviceJoinState(
             connectedNetworkIds = emptyList(),
             lastNetworkingStatus = NetworkCommissioningStatus.AUTH_FAILURE,
-            lastNetworkId = ssid,
+            lastNetworkId = NetworkId.ofSsid(ssid),
             lastConnectErrorValue = 15L,
         ).reading
 

@@ -1,8 +1,9 @@
 # Matter BLE Provisioner
 
-Android app that commissions a Matter-over-Wi-Fi device **completely, from the phone**: it finds the device over
-BLE, opens a PASE session (SPAKE2+), arms one fail-safe transaction, stages WiFi credentials with
-`AddOrUpdateWiFiNetwork` and joins the network with `ConnectNetwork`, then takes the device all the way to
+Android app that commissions a Matter-over-Wi-Fi or Matter-over-Thread device **completely, from the phone**: it
+finds the device over BLE, opens a PASE session (SPAKE2+), arms one fail-safe transaction, stages the network
+credentials - Wi-Fi with `AddOrUpdateWiFiNetwork`, or a Thread operational dataset with `AddOrUpdateThreadNetwork` -
+and joins the network with `ConnectNetwork`, then takes the device all the way to
 operational — attestation, `CSRRequest`, `AddTrustedRootCertificate`, `AddNOC`, `CommissioningComplete` — onto a
 **throwaway fabric the app owns and intends to delete**. Whether the credentials are installed before the join or on a
 session opened once the device has joined is decided by a measurement of the link, not by a guess about the device
@@ -1806,8 +1807,11 @@ created.
 
 ## Known limits
 
-- WiFi only. Thread devices are detected and reported as such (`FeatureMap` says Thread), Ethernet devices
-  are not handled — neither can be provisioned over BLE WiFi commands.
+- Ethernet devices are not handled. Thread devices are provisioned over BLE like Wi-Fi ones: paste the border
+  router's active operational dataset (`ot-ctl dataset active -x` prints it; hex, base64, or a JSON `dataset` field
+  are all read), and the run stages it with `AddOrUpdateThreadNetwork` and joins by the extended PAN ID the device
+  names the network by. A device whose `FeatureMap` says no Thread bit is warned about and asked anyway, the way the
+  Wi-Fi run warns about a missing Wi-Fi bit.
 - Device attestation is trusted, not verified: no Device Attestation Root Certificate is shipped, so the DAC the
   device presents is parsed, and used to check the attestation and NOCSR signatures, but never chained to a known
   root. Under this design that is a decision rather than a hole — the fabric it authorises is deleted at the end of

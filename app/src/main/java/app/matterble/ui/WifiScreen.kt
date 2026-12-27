@@ -55,20 +55,50 @@ fun WifiScreen(state: UiState, viewModel: MatterViewModel) {
     // Scrolls: the form is taller than the screen once the keyboard is up, and the submit button has to stay reachable.
     ScreenColumn(scroll = true) {
         ScreenTitle(
-            text = stringResource(R.string.title_wifi),
+            text = stringResource(
+                if (state.networkType == NetworkType.THREAD) R.string.title_thread else R.string.title_wifi,
+            ),
             onBack = viewModel::backToCodeFromWifi,
         )
-        BodyText(stringResource(R.string.body_wifi))
-        // The network, on the same editor the Settings tab uses — the same helpers, the same choice of cipher, the
-        // same three answers about the kept file — because the two surfaces ask for the same four values and a form
-        // that draws them differently is a form whose answers mean slightly different things. It arrives filled with
-        // what this phone keeps, or with the network this phone is on, so the usual press here is *Start*.
-        NetworkFieldsSection(
-            state = state,
-            viewModel = viewModel,
-            surface = NetworkSurface.RUN_FORM,
-            onImeAction = viewModel::startProvisioning,
+        BodyText(
+            stringResource(
+                if (state.networkType == NetworkType.THREAD) R.string.body_thread else R.string.body_wifi,
+            ),
         )
+        // Which network this run joins. The two answers are two forms over the same question - which network, and
+        // with what credentials - and this chip row is the choice between them: Wi-Fi credentials, or a border
+        // router's Thread operational dataset. Each form keeps its own answers, so switching back and forth loses
+        // nothing, and the run branches on the choice to send one kind of credential or the other.
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.selectableGroup(),
+        ) {
+            FilterChip(
+                selected = state.networkType == NetworkType.WIFI,
+                onClick = { viewModel.onNetworkTypeChanged(NetworkType.WIFI) },
+                label = { Text(stringResource(R.string.option_network_wifi)) },
+                modifier = Modifier.touchTarget(),
+            )
+            FilterChip(
+                selected = state.networkType == NetworkType.THREAD,
+                onClick = { viewModel.onNetworkTypeChanged(NetworkType.THREAD) },
+                label = { Text(stringResource(R.string.option_network_thread)) },
+                modifier = Modifier.touchTarget(),
+            )
+        }
+        when (state.networkType) {
+            // The network, on the same editor the Settings tab uses — the same helpers, the same choice of cipher,
+            // the same three answers about the kept file — because the two surfaces ask for the same four values and
+            // a form that draws them differently is a form whose answers mean slightly different things. It arrives
+            // filled with what this phone keeps, or with the network this phone is on, so the usual press is *Start*.
+            NetworkType.WIFI -> NetworkFieldsSection(
+                state = state,
+                viewModel = viewModel,
+                surface = NetworkSurface.RUN_FORM,
+                onImeAction = viewModel::startProvisioning,
+            )
+            NetworkType.THREAD -> ThreadDatasetSection(state = state, viewModel = viewModel)
+        }
 
         DeviceOptionsSection(
             state = state,
@@ -182,5 +212,53 @@ private fun DeviceOptionsSection(
             )
         }
         SupportText(stringResource(R.string.note_location))
+    }
+}
+
+/**
+ * The Thread dataset field: what the person pastes from their border router, and the dataset the run would actually
+ * send, read back off the parse. The field parses on every change, so a refusal shows here beside the text rather
+ * than being held for the submit press, and the summary is the dataset's own fields - the network name, the channel
+ * it names or the flag that it names none, and the identifiers - not a restatement of the paste. The network key is
+ * quoted only as its first four bytes: enough to tell two datasets apart in a trail, not the key itself.
+ */
+@Composable
+private fun ThreadDatasetSection(state: UiState, viewModel: MatterViewModel) {
+    OutlinedTextField(
+        value = state.threadDatasetInput,
+        onValueChange = viewModel::onThreadDatasetChanged,
+        label = { Text(stringResource(R.string.label_thread_dataset)) },
+        placeholder = { Text(stringResource(R.string.hint_thread_dataset)) },
+        minLines = 3,
+        maxLines = 6,
+        isError = state.threadDatasetError != null || state.formError == "THREAD_DATASET_MISSING",
+        supportingText = {
+            when {
+                state.threadDatasetError != null -> ErrorText(state.threadDatasetError!!)
+                state.formError == "THREAD_DATASET_MISSING" -> ErrorText(stringResource(R.string.error_thread_dataset_missing))
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    SupportText(stringResource(R.string.note_thread_dataset_source))
+    val dataset = state.threadDataset
+    if (dataset != null) {
+        SupportText(
+            stringResource(
+                R.string.thread_summary_network,
+                dataset.networkName,
+                dataset.channel?.toString() ?: "—",
+            ),
+        )
+        SupportText(
+            stringResource(
+                R.string.thread_summary_ids,
+                "0x" + dataset.panId.toString(16).padStart(4, '0'),
+                dataset.extendedPanIdHex,
+                dataset.networkKeyFingerprint,
+            ),
+        )
+        if (dataset.channel == null) SupportText(stringResource(R.string.thread_note_no_channel))
+        if (dataset.looksPending) SupportText(stringResource(R.string.thread_note_pending))
     }
 }

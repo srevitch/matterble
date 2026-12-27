@@ -2,10 +2,13 @@ package app.matterble.protocol.commission
 
 import app.matterble.protocol.MatterException
 import app.matterble.protocol.cluster.NetworkCommissioningClient
+import app.matterble.protocol.cluster.NetworkId
+import app.matterble.protocol.cluster.NetworkTarget
 import app.matterble.protocol.cluster.RegulatoryLocationType
 import app.matterble.protocol.credentials.FabricMaterial
 import app.matterble.protocol.credentials.MatterTlvCertificate
 import app.matterble.protocol.crypto.MatterCrypto
+import app.matterble.protocol.hexToBytes
 import app.matterble.protocol.msg.InteractionOpcode
 import app.matterble.protocol.msg.SecureChannelOpcode
 import app.matterble.protocol.net.PortAnswer
@@ -14,6 +17,7 @@ import app.matterble.protocol.testdev.attachedLink
 import app.matterble.protocol.testdev.deviceRig
 import app.matterble.protocol.testdev.InMemoryLink
 import app.matterble.protocol.testdev.SimulatedMatterDevice
+import app.matterble.protocol.thread.ThreadOperationalDataset
 import app.matterble.protocol.transport.MatterLink
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertArrayEquals
@@ -129,10 +133,10 @@ class CommissionerEndToEndTest {
 
         // Results surface what the device reported, including the fabric the run created and means to delete again.
         assertTrue(result.completedCommissioning)
-        assertEquals(ssid, result.ssid)
+        assertEquals(ssid, result.networkName)
         assertEquals(true, result.deviceNetworkInterfaceEnabled)
         assertEquals(listOf(NetworkCommissioningClient.ScanResult(4, "NeighborAP", 6, 1, -55)), result.scannedNetworks)
-        assertEquals(listOf(NetworkCommissioningClient.StoredNetwork(ssid, true)), result.storedNetworks)
+        assertEquals(listOf(NetworkCommissioningClient.StoredNetwork(NetworkId.ofSsid(ssid), true)), result.storedNetworks)
         assertNull(
             result.failSafeSecondsHeld,
             "the commit disarms the fail-safe; the deadline the next commissioner works inside is the window's",
@@ -507,6 +511,42 @@ class CommissionerEndToEndTest {
         )
         assertEquals(ssid, device.connectedNetworkId, "the join still happened on the way to the moved install")
         assertTrue(device.commissioningComplete, "a run that installs on the network still commits there: $events")
+    }
+
+    /**
+     * The bench unit tears its Bluetooth role down the moment it associates, and a phone with no route into the
+     * network the device just joined has nowhere else to send the install. When a deferred install reaches the
+     * point where the run tests its own commissioning link, that link is silent: the run must say the install has
+     * no transport left instead of spending the fail-safe's retransmission budget on a pipe that will never carry
+     * an answer. The device keeps answering everything else - the join and the address read both succeed - so what
+     * the run reports is one link's silence, not the device's death.
+     */
+    @Test
+    fun `a commissioning link that goes silent for its own test read fails the install with the reason`() = runTest {
+        val device = SimulatedMatterDevice(
+            passcode = PASSCODE,
+            certificateSizeLimit = MatterTlvCertificate.MAX_CERTIFICATE_TLV_BYTES,
+        )
+        device.dropServerListReadsAfterJoin = true
+        // A fragment payload too small for the install, so it is deferred; no operational link is supplied, so no
+        // network session carries it either. The commissioning link is the only transport left, and this device has
+        // gone silent for the read that tests it.
+        val bluetooth = attachedLink(device, fragmentPayload = BENCH_FRAGMENT_PAYLOAD)
+        val events = mutableListOf<ProvisionEvent>()
+        val failure = runCatching {
+            MatterProvisioner(link = bluetooth, onProgress = { events += it })
+                .provision(request(passcode = PASSCODE))
+        }.exceptionOrNull()
+        assertTrue(
+            failure is MatterException && failure.message!!.contains("cannot reach the device over the network"),
+            "the run must fail by naming the unreachable device, got: $failure",
+        )
+        assertTrue(
+            events.any { it is ProvisionEvent.Warning && it.detail.contains("cannot reach the device over the network") },
+            "the trail must carry the reason the install cannot go in: $events",
+        )
+        // The join did happen - the device is on the network - so the failure is about the transport, not the join.
+        assertEquals(ssid, device.connectedNetworkId)
     }
 
     @Test
@@ -1600,6 +1640,52 @@ class CommissionerEndToEndTest {
         )
     }
 
+    @Test
+    fun `a Thread run stages the dataset, joins by extended PAN ID, and never scans`() = runTest {
+        val (link, device) = rig(PASSCODE)
+        // The dataset connectedhomeip's own tests use as valid: the three-byte channel form, channel 15.
+        val dataset = ThreadOperationalDataset.parse(THREAD_DATASET.hexToBytes())
+        val events = mutableListOf<ProvisionEvent>()
+        val result = MatterProvisioner(link) { events += it }.provision(
+            MatterProvisioner.Request(
+                passcode = PASSCODE,
+                network = NetworkTarget.Thread(dataset),
+                country = country,
+            ),
+        )
+
+        // The dataset travelled as it arrived, and the device named its network by the extended PAN ID -
+        // the identifier a Thread driver matches on, not a rendering of it.
+        assertArrayEquals(dataset.tlv, device.threadStagedDataset, "the dataset must reach the device byte for byte")
+        assertArrayEquals(dataset.extendedPanId, device.threadStagedNetworkId)
+        assertArrayEquals(
+            dataset.extendedPanId,
+            device.threadConnectedNetworkId,
+            "ConnectNetwork must name the extended PAN as network id",
+        )
+        assertEquals(3L, device.threadBreadcrumb)
+        // A Thread run does not scan: the scan is the Wi-Fi visibility check, and the dataset already
+        // names the network the border router runs.
+        assertFalse(device.scanNetworksSeen, "a Thread run must not ask the device to scan for Wi-Fi networks")
+        // The result names the network the user knows it by, and the device's own report confirms the join.
+        assertEquals(dataset.networkName, result.networkName)
+        assertTrue(result.joinConfirmed, "the device reports the extended PAN in Networks, so the join is confirmed")
+        assertTrue(result.completedCommissioning)
+        assertEquals(
+            listOf(NetworkCommissioningClient.StoredNetwork(NetworkId(dataset.extendedPanId), true)),
+            result.storedNetworks,
+        )
+        // The trail says the scan was skipped and names the network the way the user knows it.
+        assertTrue(
+            events.any { it is ProvisionEvent.Trace && it.detail.contains("Thread run does not scan") },
+            "the trail has to say why there was no scan: $events",
+        )
+        assertTrue(
+            events.any { it is ProvisionEvent.ConnectedToNetwork && it.network == dataset.networkName },
+            "the finish line names the Thread network, not its extended PAN: $events",
+        )
+    }
+
     private fun request(
         passcode: Int,
         complete: Boolean = false,
@@ -1610,10 +1696,8 @@ class CommissionerEndToEndTest {
         probeCaseVariants: Boolean = false,
     ) = MatterProvisioner.Request(
         passcode = passcode,
-        ssid = ssid,
-        passphrase = passphrase,
+        network = NetworkTarget.Wifi(ssid, passphrase, hidden),
         country = country,
-        hiddenSsid = hidden,
         completeCommissioning = complete,
         expireFailsafeNow = expireNow,
         location = location,
@@ -1974,6 +2058,16 @@ class CommissionerEndToEndTest {
     companion object {
         /** The Matter SDK test passcode; seven digits so it fits the spec's passcode space. */
         const val PASSCODE = 20202021
+
+        /**
+         * connectedhomeip's own `kValidExampleDataset` (`src/lib/support/tests/TestThreadOperationalDataset.cpp`):
+         * the three-byte channel form, channel 15, PAN ID 0x5938, network name "OpenThread-5938". The dataset the
+         * Thread run stages, joins by extended PAN ID, and reports back.
+         */
+        private val THREAD_DATASET =
+            "0e080000000000000001000300000f350407fff800020839758ec8144b07fb0708fdf1f1add0797dc0" +
+                "0510f366cec7a446bab978d90d27abe38f23030f4f70656e5468726561642d3539333801025938" +
+                "04103ca67c969efb0d0c74a4d8ee923b576c0c0402a0f7f8"
 
         /**
          * What one message of the bench unit's link can carry: the 244-byte ATT MTU it negotiated, less the BTP and

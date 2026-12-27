@@ -512,7 +512,7 @@ private fun NetworkRow(state: UiState, viewModel: MatterViewModel, info: Success
             Text(
                 stringResource(
                     if (info.joinConfirmed) R.string.label_joined else R.string.label_joined_unconfirmed,
-                    info.ssid,
+                    info.networkName,
                 ),
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.announcedChange(),

@@ -29,6 +29,10 @@ import java.util.concurrent.TimeUnit
  *   [--ez tolerate_no_case true] [--ez probe_case_variants true]
  * ```
  *
+ * A Thread run replaces the Wi-Fi trio with one extra: `--es thread_dataset <hex>` carries the border router's
+ * operational dataset (the bytes `ot-ctl dataset active -x` prints), and its presence selects the Thread form, so
+ * `ssid`/`passphrase`/`security`/`hidden` are then ignored.
+ *
  * It fills exactly the state the forms fill, so nothing about the run diverges from a manual one, and the
  * run trail stays in logcat under [MatterViewModel.RUN_LOG_TAG] - the screen needs no observation at all.
  * Runtime permissions must already be granted (`pm grant` / `install -g`): a permission dialog would need
@@ -43,6 +47,8 @@ import java.util.concurrent.TimeUnit
  */
 data class AutoRunRequest(
     val pairingCode: String,
+    /** The Thread operational dataset, when this drive run joins a Thread network; null is a Wi-Fi run. */
+    val threadDataset: String? = null,
     val ssid: String,
     val passphrase: String,
     val security: WifiSecurityType,
@@ -64,6 +70,7 @@ fun autoRunRequestOf(intent: Intent?): AutoRunRequest? {
     val security = securityFromName(intent.getStringExtra(EXTRA_SECURITY))
     return AutoRunRequest(
         pairingCode = pairingCode,
+        threadDataset = intent.getStringExtra(EXTRA_THREAD_DATASET)?.takeIf { it.isNotBlank() },
         ssid = intent.getStringExtra(EXTRA_SSID).orEmpty(),
         passphrase = intent.getStringExtra(EXTRA_PASSPHRASE).orEmpty(),
         security = security,
@@ -93,15 +100,23 @@ fun AutoRunEffect(viewModel: MatterViewModel, request: AutoRunRequest?, generati
         val run = request ?: return@LaunchedEffect
         Log.i(
             MatterViewModel.RUN_LOG_TAG,
-            "drive mode: ssid=${run.ssid} security=${run.security} hidden=${run.hiddenSsid} " +
+            "drive mode: network=${if (run.threadDataset != null) "thread" else "wifi"} " +
+                "ssid=${run.ssid} security=${run.security} hidden=${run.hiddenSsid} " +
                 "complete=${run.sendCommissioningComplete} expire=${run.expireFailsafeNow} " +
                 "tolerateNoCase=${run.tolerateNoCase} probeCaseVariants=${run.probeCaseVariants} " +
                 "location=0x${run.location.toString(16)} discoverTimeoutMs=${run.discoverTimeoutMs}",
         )
-        viewModel.onSsidChanged(run.ssid)
-        viewModel.onPassphraseChanged(run.passphrase)
-        viewModel.onSecurityChanged(run.security)
-        viewModel.onHiddenToggled(run.hiddenSsid)
+        // A dataset extra selects the Thread form and fills it; the Wi-Fi trio is then not read, so the run
+        // diverges from a manual Thread run in nothing but the door it came in.
+        if (run.threadDataset != null) {
+            viewModel.onNetworkTypeChanged(NetworkType.THREAD)
+            viewModel.onThreadDatasetChanged(run.threadDataset)
+        } else {
+            viewModel.onSsidChanged(run.ssid)
+            viewModel.onPassphraseChanged(run.passphrase)
+            viewModel.onSecurityChanged(run.security)
+            viewModel.onHiddenToggled(run.hiddenSsid)
+        }
         viewModel.onSetupCodeChanged(run.pairingCode)
         viewModel.submitSetupCode()
         viewModel.toggleCompleteCommissioning(run.sendCommissioningComplete)
@@ -473,6 +488,7 @@ private fun handoffFixture(
 
 private const val EXTRA_QR = "qr"
 private const val EXTRA_SSID = "ssid"
+private const val EXTRA_THREAD_DATASET = "thread_dataset"
 private const val EXTRA_PASSPHRASE = "passphrase"
 private const val EXTRA_SECURITY = "security"
 private const val EXTRA_HIDDEN = "hidden"

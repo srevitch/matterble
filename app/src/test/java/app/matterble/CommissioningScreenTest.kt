@@ -394,13 +394,13 @@ class CommissioningScreenTest {
         FinishState.COMMITTED_NO_WINDOW -> UiState(
             success = successInfo(), fabrics = listOf(keptFabric()), fabricsOnDevice = 1,
         )
-        FinishState.STAGED_AND_HELD -> UiState(success = SuccessInfo(ssid = SSID, completedCommissioning = false, deviceSawNetworks = 1, storedNetworks = 0, failSafeSecondsHeld = 60))
-        FinishState.STAGED_AND_GIVEN_UP -> UiState(success = SuccessInfo(ssid = SSID, completedCommissioning = false, deviceSawNetworks = 1, storedNetworks = 0))
-        FinishState.STAGED_CLOSE_REFUSED -> UiState(success = SuccessInfo(ssid = SSID, completedCommissioning = false, deviceSawNetworks = 1, storedNetworks = 0, failSafeSecondsHeld = 60, failSafeCloseAccepted = false))
+        FinishState.STAGED_AND_HELD -> UiState(success = SuccessInfo(networkName = SSID, completedCommissioning = false, deviceSawNetworks = 1, storedNetworks = 0, failSafeSecondsHeld = 60))
+        FinishState.STAGED_AND_GIVEN_UP -> UiState(success = SuccessInfo(networkName = SSID, completedCommissioning = false, deviceSawNetworks = 1, storedNetworks = 0))
+        FinishState.STAGED_CLOSE_REFUSED -> UiState(success = SuccessInfo(networkName = SSID, completedCommissioning = false, deviceSawNetworks = 1, storedNetworks = 0, failSafeSecondsHeld = 60, failSafeCloseAccepted = false))
     }
 
     private fun successInfo() = SuccessInfo(
-        ssid = SSID,
+        networkName = SSID,
         completedCommissioning = true,
         deviceSawNetworks = 2,
         storedNetworks = 1,

@@ -3,8 +3,11 @@ package app.matterble
 import android.app.Application
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
+import app.matterble.protocol.cluster.NetworkTarget
+import app.matterble.protocol.thread.ThreadDatasetInput
 import app.matterble.ui.AutoRunRequest
 import app.matterble.ui.MatterViewModel
+import app.matterble.ui.NetworkType
 import app.matterble.ui.UiState
 import app.matterble.ui.autoRunRequestOf
 import app.matterble.ui.ignoredCaseOptionNoticeOf
@@ -64,6 +67,20 @@ class AutoRunCaseOptionTest {
         )
         assertTrue(request.tolerateNoCase)
         assertTrue(request.probeCaseVariants)
+    }
+
+    @Test
+    fun `a Thread run's request carries the parsed dataset as its network`() {
+        val dataset = ThreadDatasetInput.parse(THREAD_DATASET_HEX)
+        val request = provisionRequestOf(
+            UiState(networkType = NetworkType.THREAD, threadDataset = dataset),
+            passcode = PAIRING_CODE_PASSCODE,
+        )
+        val network = request.network
+        assertTrue("a Thread run must ask for the Thread network, got $network", network is NetworkTarget.Thread)
+        val thread = network as NetworkTarget.Thread
+        assertEquals(dataset.networkName, thread.dataset.networkName)
+        assertTrue("the dataset must travel byte for byte", thread.dataset.tlv.contentEquals(dataset.tlv))
     }
 
     @Test
@@ -144,5 +161,11 @@ class AutoRunCaseOptionTest {
         const val EXTRA_QR_NAME = "qr"
         const val PAIRING_CODE = "MT:Y.kqYBEJ1zvO2W0oJk100"
         const val PAIRING_CODE_PASSCODE = 40264478
+
+        /** connectedhomeip's `kValidExampleDataset`: the bytes a Thread run stages and joins by. */
+        const val THREAD_DATASET_HEX =
+            "0e080000000000000001000300000f350407fff800020839758ec8144b07fb0708fdf1f1add0797dc0" +
+                "0510f366cec7a446bab978d90d27abe38f23030f4f70656e5468726561642d35393338" +
+                "0102593804103ca67c969efb0d0c74a4d8ee923b576c0c0402a0f7f8"
     }
 }

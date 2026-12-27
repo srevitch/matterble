@@ -56,6 +56,7 @@ import app.matterble.history.OUTCOME_CODE_STOPPED
 import app.matterble.json.JsonParseException
 import app.matterble.protocol.ble.MatterAdvertisement
 import app.matterble.protocol.cluster.AdministratorCommissioningError
+import app.matterble.protocol.cluster.NetworkTarget
 import app.matterble.protocol.cluster.RegulatoryLocationType
 import app.matterble.protocol.commission.FabricBatchRemoval
 import app.matterble.protocol.commission.FabricInventory
@@ -69,6 +70,9 @@ import app.matterble.protocol.net.probeMatterPort
 import app.matterble.protocol.setup.SetupPayload
 import app.matterble.R
 import app.matterble.protocol.setup.parseSetupPayload
+import app.matterble.protocol.thread.ThreadDatasetException
+import app.matterble.protocol.thread.ThreadDatasetInput
+import app.matterble.protocol.thread.ThreadOperationalDataset
 import app.matterble.protocol.transport.UdpMatterLink
 import app.matterble.scan.CodeAgreement
 import app.matterble.scan.CodeKind
@@ -134,6 +138,14 @@ import kotlinx.coroutines.withContext
  * person happened to be standing on.
  */
 enum class UiStep { SCANNING, SETUP_CODE, WIFI, PROGRESS }
+
+/**
+ * The network a run asks the device to join. The Wi-Fi form and the Thread dataset field are two answers to
+ * the same question - which network, and with what credentials - and the run branches on this to send Wi-Fi
+ * credentials through `AddOrUpdateWiFiNetwork` or a border router's operational dataset through
+ * `AddOrUpdateThreadNetwork`.
+ */
+enum class NetworkType { WIFI, THREAD }
 
 /**
  * What a camera session was opened to read, and so which screen its answer belongs to. The three are not decided off
@@ -213,8 +225,9 @@ enum class PermissionPurpose {
 }
 
 data class SuccessInfo(
-    val ssid: String,
-    /** Whether the device's own attributes named this SSID; false quotes this app and not the device. */
+    /** The name of the network the device joined: the SSID, or the Thread network name. */
+    val networkName: String,
+    /** Whether the device's own attributes named this network; false quotes this app and not the device. */
     val joinConfirmed: Boolean = true,
     val completedCommissioning: Boolean,
     val deviceSawNetworks: Int,
@@ -369,6 +382,14 @@ data class UiState(
      * edit retires the answers about the kept credential: what it confirmed was that the fields still hold the code.
      */
     val qrNotice: String? = null,
+    /** Which network this run asks the device to join: a Wi-Fi one, or a Thread one. */
+    val networkType: NetworkType = NetworkType.WIFI,
+    /** The Thread dataset text as pasted, before it is parsed; the run's worksheet, not a kept draft. */
+    val threadDatasetInput: String = "",
+    /** The dataset the pasted text describes, null while the field is empty or does not parse. */
+    val threadDataset: ThreadOperationalDataset? = null,
+    /** Why the pasted text does not parse, shown beside the field; null while it parses or the field is empty. */
+    val threadDatasetError: String? = null,
     val ssid: String = "",
     val passphrase: String = "",
     val security: WifiSecurityType = WifiSecurityType.WPA,
@@ -1578,6 +1599,31 @@ class MatterViewModel(app: Application) : AndroidViewModel(app) {
     fun onSsidChanged(ssid: String) =
         _state.update { it.copy(ssid = ssid, formError = null, storeNotice = null, qrNotice = null) }
 
+    /** Which network this run joins. The two forms keep their own answers, so switching back and forth loses nothing. */
+    fun onNetworkTypeChanged(type: NetworkType) = _state.update {
+        it.copy(networkType = type, formError = null, storeNotice = null, qrNotice = null)
+    }
+
+    /**
+     * The Thread dataset field, as it is typed. The text is parsed on every change so the summary under the field
+     * is the dataset the run would actually send, and a refusal is shown beside the field rather than held for the
+     * submit press: a dataset that does not parse is one the person can fix now, from the border router's own
+     * output, without spending a run to find out. An empty field is a nothing to parse, not a wrong one, so it
+     * clears both the dataset and the reason.
+     */
+    fun onThreadDatasetChanged(text: String) = _state.update { state ->
+        if (text.isBlank()) {
+            state.copy(threadDatasetInput = text, threadDataset = null, threadDatasetError = null, formError = null)
+        } else {
+            try {
+                val dataset = ThreadDatasetInput.parse(text)
+                state.copy(threadDatasetInput = text, threadDataset = dataset, threadDatasetError = null, formError = null)
+            } catch (e: ThreadDatasetException) {
+                state.copy(threadDatasetInput = text, threadDataset = null, threadDatasetError = e.message, formError = null)
+            }
+        }
+    }
+
     fun onPassphraseChanged(passphrase: String) = _state.update {
         it.copy(passphrase = passphrase, formError = null, storeNotice = null, qrNotice = null)
     }
@@ -1858,20 +1904,30 @@ class MatterViewModel(app: Application) : AndroidViewModel(app) {
         val snapshot = _state.value
         val advertisement = snapshot.selected ?: return
         val payload = snapshot.payload ?: return
-        val ssid = snapshot.ssid.trim()
-        if (!isValidSsid(ssid)) {
-            _state.update { it.copy(formError = "SSID_MISSING") }
-            return
-        }
-        if (snapshot.security != WifiSecurityType.OPEN && snapshot.passphrase.isBlank()) {
-            _state.update { it.copy(formError = "PASSPHRASE_MISSING") }
-            return
-        }
-        // §11.9.7.3 admits only certain credential lengths; a 7-character or 65-character password is a
-        // device-side refusal this app can predict before it sends anything.
-        if (!isUsableCredentialLength(snapshot.passphrase)) {
-            _state.update { it.copy(formError = "PASSPHRASE_LENGTH") }
-            return
+        if (snapshot.networkType == NetworkType.THREAD) {
+            // The field parses on every change, so a null dataset here is empty or refused text; the reason,
+            // when there is one, is already beside the field, and the submit press only has to say the run
+            // cannot start without it.
+            if (snapshot.threadDataset == null) {
+                _state.update { it.copy(formError = "THREAD_DATASET_MISSING") }
+                return
+            }
+        } else {
+            val ssid = snapshot.ssid.trim()
+            if (!isValidSsid(ssid)) {
+                _state.update { it.copy(formError = "SSID_MISSING") }
+                return
+            }
+            if (snapshot.security != WifiSecurityType.OPEN && snapshot.passphrase.isBlank()) {
+                _state.update { it.copy(formError = "PASSPHRASE_MISSING") }
+                return
+            }
+            // §11.9.7.3 admits only certain credential lengths; a 7-character or 65-character password is a
+            // device-side refusal this app can predict before it sends anything.
+            if (!isUsableCredentialLength(snapshot.passphrase)) {
+                _state.update { it.copy(formError = "PASSPHRASE_LENGTH") }
+                return
+            }
         }
         if (!isValidCountryCode(snapshot.country)) {
             _state.update { it.copy(formError = "COUNTRY_INVALID") }
@@ -1943,7 +1999,7 @@ class MatterViewModel(app: Application) : AndroidViewModel(app) {
                             // its last planned step is behind it rather than under way.
                             progress = it.progress?.finishing(),
                             success = SuccessInfo(
-                                ssid = result.ssid,
+                                networkName = result.networkName,
                                 joinConfirmed = result.joinConfirmed,
                                 completedCommissioning = result.completedCommissioning,
                                 deviceSawNetworks = result.scannedNetworks.size,
@@ -4233,22 +4289,35 @@ internal fun provisionRequestOf(
     snapshot: UiState,
     passcode: Int,
     ownAddress: String? = null,
-): MatterProvisioner.Request = MatterProvisioner.Request(
-    passcode = passcode,
-    ssid = snapshot.ssid.trim(),
-    passphrase = passphraseFor(snapshot.security, snapshot.passphrase),
-    country = snapshot.country,
-    hiddenSsid = snapshot.hiddenNetwork,
-    completeCommissioning = snapshot.completeCommissioning,
-    expireFailsafeNow = snapshot.expireFailsafeNow,
-    tolerateNoCase = snapshot.tolerateNoCase,
-    probeCaseVariants = snapshot.probeCaseVariants,
-    location = snapshot.location,
-    // Debug builds only; the run trail mirrors to logcat, and the protocol module prints the two
-    // credential-carrying commands with the key reduced to its length (§13.6).
-    traceMessages = BuildConfig.DEBUG,
-    ownAddress = ownAddress,
-)
+): MatterProvisioner.Request {
+    // The network the run asks for, in the form the device's driver expects it. A Thread run with no parsed
+    // dataset cannot get here - `startProvisioning` refuses the press first - so the guard is a net, not a path.
+    val network = when (snapshot.networkType) {
+        NetworkType.WIFI -> NetworkTarget.Wifi(
+            ssid = snapshot.ssid.trim(),
+            passphrase = passphraseFor(snapshot.security, snapshot.passphrase),
+            hidden = snapshot.hiddenNetwork,
+        )
+        NetworkType.THREAD -> NetworkTarget.Thread(
+            dataset = snapshot.threadDataset
+                ?: throw IllegalStateException("a Thread run was asked for with no dataset"),
+        )
+    }
+    return MatterProvisioner.Request(
+        passcode = passcode,
+        network = network,
+        country = snapshot.country,
+        completeCommissioning = snapshot.completeCommissioning,
+        expireFailsafeNow = snapshot.expireFailsafeNow,
+        tolerateNoCase = snapshot.tolerateNoCase,
+        probeCaseVariants = snapshot.probeCaseVariants,
+        location = snapshot.location,
+        // Debug builds only; the run trail mirrors to logcat, and the protocol module prints the two
+        // credential-carrying commands with the key reduced to its length (§13.6).
+        traceMessages = BuildConfig.DEBUG,
+        ownAddress = ownAddress,
+    )
+}
 
 /**
  * One answer the finish screen has strings for: the notice code `strings.xml` renders, the device's own words to
@@ -4323,7 +4392,12 @@ private data class RunContext(
                 vendorId = advertisement?.vendorId?.takeIf { advertisement.hasVendorProduct },
                 productId = advertisement?.productId?.takeIf { advertisement.hasVendorProduct },
                 discriminator = advertisement?.longDiscriminator,
-                ssid = snapshot.ssid.trim().takeIf { it.isNotEmpty() },
+                // The network the run joins, named the way its screen names it: the SSID for a Wi-Fi run,
+                // the Thread network name for a Thread one, so the history row identifies the network either way.
+                ssid = when (snapshot.networkType) {
+                    NetworkType.WIFI -> snapshot.ssid.trim().takeIf { it.isNotEmpty() }
+                    NetworkType.THREAD -> snapshot.threadDataset?.networkName
+                },
                 security = storedNameFor(snapshot.security),
                 hiddenNetwork = snapshot.hiddenNetwork,
             )

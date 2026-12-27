@@ -9,10 +9,13 @@ import app.matterble.protocol.cluster.DeviceJoinState
 import app.matterble.protocol.cluster.GeneralDiagnosticsClient
 import app.matterble.protocol.cluster.GeneralCommissioningClient
 import app.matterble.protocol.cluster.NetworkCommissioningClient
+import app.matterble.protocol.cluster.NetworkId
+import app.matterble.protocol.cluster.NetworkTarget
 import app.matterble.protocol.cluster.JoinVerdict
 import app.matterble.protocol.cluster.NetworkCommissioningStatus
 import app.matterble.protocol.cluster.OperationalCredentialsClient
 import app.matterble.protocol.cluster.RegulatoryLocationType
+import app.matterble.protocol.cluster.supportsThread
 import app.matterble.protocol.cluster.supportsWifi
 import app.matterble.protocol.cluster.verdictOn
 import app.matterble.protocol.cluster.CommissioningWindowStatus
@@ -84,16 +87,16 @@ class MatterProvisioner(
     data class Request(
         /** The commissioning passcode from the device's label or QR code, 1..99999998. */
         val passcode: Int,
-        /** The network the device is asked to join. */
-        val ssid: String,
-        /** Its passphrase; empty means an open network, which the device is still told to join. */
-        val passphrase: String,
+        /**
+         * The network the device is asked to join: Wi-Fi credentials, or a Thread border router's
+         * operational dataset. The staging loop branches on the type - which command stores the
+         * credentials, and which identifier the device names the network by.
+         */
+        val network: NetworkTarget,
         /** Two-letter country code for `SetRegulatoryConfig`, as configured on the device at the factory. */
         val country: String,
         /** Indoor or outdoor placement, declared rather than measured (§11.18.2). */
         val location: Int = RegulatoryLocationType.INDOOR_OR_OUTDOOR,
-        /** True when the SSID is not broadcast; the device is still told to join it by name. */
-        val hiddenSsid: Boolean = false,
         /**
          * Ends the run by expiring the fail-safe deliberately, which reverts what this run staged: the join and the
          * staged network go back with that timer (§11.9.8.3), so this is a give-up, not a hand-off. It is a give-up
@@ -138,11 +141,13 @@ class MatterProvisioner(
     /** What the run produced: the network the device joined, and what the next commissioner has to have. */
     data class Result(
         val session: SecureSession,
-        val ssid: String,
+        /** The name of the network the device was asked to join: the SSID, or the Thread network name. */
+        val networkName: String,
         /**
-         * Whether the device's own `Networks` attribute named this SSID at the end of the run. False for the device
-         * that accepts the join command and publishes no join state at all: the run has the command's acceptance and
-         * nothing from the device, and a finish screen that reads the SSID back as a fact would be quoting this app.
+         * Whether the device's own `Networks` attribute named this network at the end of the run. False for the
+         * device that accepts the join command and publishes no join state at all: the run has the command's
+         * acceptance and nothing from the device, and a finish screen that reads the network back as a fact would
+         * be quoting this app.
          */
         val joinConfirmed: Boolean,
         val scannedNetworks: List<NetworkCommissioningClient.ScanResult>,
@@ -238,19 +243,31 @@ class MatterProvisioner(
 
         emit(ProvisionEvent.ReadingDeviceTable)
         val limits = general.basicCommissioningInfo()
-        val wifiFeature = im.readAttribute(
+        val target = request.network
+        val featureMap = im.readAttribute(
             Clusters.ROOT_NODE_ENDPOINT,
             Clusters.NETWORK_COMMISSIONING,
             NetworkCommissioningClient.ATTRIBUTE_FEATURE_MAP,
-        )?.int?.let(::supportsWifi) ?: true
+        )?.int
         // The flag is said here rather than carried out in the Result for a caller that never reads it: a device
-        // without the bit is a Thread or Ethernet device, and this run goes on asking it for a Wi-Fi join anyway
-        // (README §"Known limits"), so the trail is where that belongs.
-        if (!wifiFeature) {
+        // without the bit for the network type this run asks for is a device that may not take it, and the run
+        // goes on asking anyway - the refusal, when it comes, is the device's answer to read - so the trail is
+        // where that belongs.
+        val hasNetworkFeature = featureMap?.let {
+            when (target) {
+                is NetworkTarget.Wifi -> supportsWifi(it)
+                is NetworkTarget.Thread -> supportsThread(it)
+            }
+        } ?: true
+        if (!hasNetworkFeature) {
+            val featureName = when (target) {
+                is NetworkTarget.Wifi -> "WiFi"
+                is NetworkTarget.Thread -> "Thread"
+            }
             emit(
                 ProvisionEvent.Warning(
-                    "NetworkCommissioning publishes no WiFi bit; the run asks this device to join a Wi-Fi network " +
-                        "anyway, because that is all this app speaks",
+                    "NetworkCommissioning publishes no $featureName bit; the run asks this device to join a " +
+                        "$featureName network anyway, and the device's answer is the trail's",
                 ),
             )
         }
@@ -273,10 +290,16 @@ class MatterProvisioner(
         }
         val acceptedCommands = emitDeviceTable(im, "GeneralCommissioning", Clusters.GENERAL_COMMISSIONING)
         val networkCommands = emitDeviceTable(im, "NetworkCommissioning", Clusters.NETWORK_COMMISSIONING)
-        if (networkCommands.isNotEmpty() && NetworkCommissioningClient.COMMAND_ADD_OR_UPDATE_WIFI_NETWORK !in networkCommands) {
+        val addCommand = when (target) {
+            is NetworkTarget.Wifi ->
+                NetworkCommissioningClient.COMMAND_ADD_OR_UPDATE_WIFI_NETWORK to "AddOrUpdateWiFiNetwork (0x02)"
+            is NetworkTarget.Thread ->
+                NetworkCommissioningClient.COMMAND_ADD_OR_UPDATE_THREAD_NETWORK to "AddOrUpdateThreadNetwork (0x03)"
+        }
+        if (networkCommands.isNotEmpty() && addCommand.first !in networkCommands) {
             emit(
                 ProvisionEvent.Warning(
-                    "NetworkCommissioning does not list AddOrUpdateWiFiNetwork (0x02); the device implements " +
+                    "NetworkCommissioning does not list ${addCommand.second}; the device implements " +
                         networkCommands.sorted().joinToString(" ") { "%02X".format(it) },
                 ),
             )
@@ -487,6 +510,27 @@ class MatterProvisioner(
         // leg) with the session and the commissioning context intact - not by ending the run. A wrong passphrase
         // therefore costs a retry, and only a second failure costs the transaction. Before this, one failure cost a
         // re-handshake and, before the commit, a press of the pairing button.
+        // A Thread dataset's own caveats, said once before the first attempt: the channel-less dataset the
+        // chip-tool guide prints from a real OTBR is the documented flow, so a missing channel is a flag and
+        // not a refusal, and a pending timestamp is a dataset that has not taken effect yet.
+        if (target is NetworkTarget.Thread) {
+            if (target.dataset.channel == null) {
+                emit(
+                    ProvisionEvent.Trace(
+                        "the dataset names no channel; the device will find the network by scanning, or answer " +
+                            "`OutOfRange` if its stack insists on one",
+                    ),
+                )
+            }
+            if (target.dataset.looksPending) {
+                emit(
+                    ProvisionEvent.Warning(
+                        "the dataset carries a pending timestamp and no active timestamp: it has not taken " +
+                            "effect on the border router's network yet",
+                    ),
+                )
+            }
+        }
         var attempt = 0
         var scanned: List<NetworkCommissioningClient.ScanResult>? = null
         var connect: CommandStatus? = null
@@ -503,46 +547,58 @@ class MatterProvisioner(
         var joinAdvertised = false
         while (true) {
             attempt++
-            // The scan is asked for after the arm. §11.9.7.1 makes a `ScanNetworks` that arrives with no fail-safe
-            // context the device's to refuse; the unit under test does not enforce that (bench item M1 is exactly
-            // this check), but the clause is the device's right rather than this app's preference. What the answer
-            // is worth is a second opinion on whether the network the user named is visible from the device at all.
-            emit(ProvisionEvent.ScanningNetworks)
-            val scanSeconds = networks.scanWindowSeconds()
-            if (scanSeconds > 0) {
+            // The scan is asked for after the arm, and only for a Wi-Fi run. §11.9.7.1 makes a `ScanNetworks`
+            // that arrives with no fail-safe context the device's to refuse, and what the answer is worth is a
+            // second opinion on whether the network the user named is visible from the device at all. A Thread
+            // device's scan answers in a struct this run does not read, and the dataset already names the
+            // network the border router runs - so a Thread run skips it.
+            if (target is NetworkTarget.Wifi) {
+                emit(ProvisionEvent.ScanningNetworks)
+                val scanSeconds = networks.scanWindowSeconds()
+                if (scanSeconds > 0) {
+                    emit(
+                        ProvisionEvent.Trace(
+                            "the device advertises ${scanSeconds}s of scan time; §11.9.6.3 says not to expect it " +
+                                "sooner, and the run waits that long plus the retries",
+                        ),
+                    )
+                }
+                // A scan that brought nothing back is asked for again. §11.9.7.1 asks the client to expect transport
+                // time for retries, and the device's own answer can be missing because a frame went unreceived rather
+                // than because the radio has nothing to report; the MRP layer has already sent its copies by this
+                // point, so a second attempt is a fresh exchange with fresh counters, which is what a device that never
+                // acknowledged anything needs. A refusal is an answer and is not re-asked.
+                scanned = networks.scanNetworks(networks.timeBudget(joining = false))
+                if (scanned == null) {
+                    emit(ProvisionEvent.Trace("no scan results this time; asking again"))
+                    scanned = networks.scanNetworks(networks.timeBudget(joining = false))
+                }
+                when {
+                    scanned == null -> emit(ProvisionEvent.Trace("the device did not answer the network scan"))
+                    scanned.isEmpty() -> emit(ProvisionEvent.Warning("the device scanned and saw no networks at all"))
+                    else -> emit(ProvisionEvent.NetworksDiscovered(scanned))
+                }
+                // A hidden SSID never appears in the device's own scan results, so the missing entry is only worth
+                // reporting when the user did not declare the network hidden. Typo'd names fail later, with a bare
+                // authentication/network error, so saying it here is the useful diagnosis.
+                val seen = scanned.orEmpty()
+                if (attempt == 1 && seen.isNotEmpty() && !target.hidden && seen.none { it.ssid == target.ssid }) {
+                    emit(ProvisionEvent.Warning("the device does not list ${target.ssid} among the networks it can see"))
+                }
+            } else {
                 emit(
                     ProvisionEvent.Trace(
-                        "the device advertises ${scanSeconds}s of scan time; §11.9.6.3 says not to expect it sooner, " +
-                            "and the run waits that long plus the retries",
+                        "a Thread run does not scan: the dataset names the network the border router already runs",
                     ),
                 )
             }
-            // A scan that brought nothing back is asked for again. §11.9.7.1 asks the client to expect transport
-            // time for retries, and the device's own answer can be missing because a frame went unreceived rather
-            // than because the radio has nothing to report; the MRP layer has already sent its copies by this
-            // point, so a second attempt is a fresh exchange with fresh counters, which is what a device that never
-            // acknowledged anything needs. A refusal is an answer and is not re-asked.
-            scanned = networks.scanNetworks(networks.timeBudget(joining = false))
-            if (scanned == null) {
-                emit(ProvisionEvent.Trace("no scan results this time; asking again"))
-                scanned = networks.scanNetworks(networks.timeBudget(joining = false))
-            }
-            when {
-                scanned == null -> emit(ProvisionEvent.Trace("the device did not answer the network scan"))
-                scanned.isEmpty() -> emit(ProvisionEvent.Warning("the device scanned and saw no networks at all"))
-                else -> emit(ProvisionEvent.NetworksDiscovered(scanned))
-            }
-            // A hidden SSID never appears in the device's own scan results, so the missing entry is only worth
-            // reporting when the user did not declare the network hidden. Typo'd names fail later, with a bare
-            // authentication/network error, so saying it here is the useful diagnosis.
-            val seen = scanned.orEmpty()
-            if (attempt == 1 && seen.isNotEmpty() && !request.hiddenSsid && seen.none { it.ssid == request.ssid }) {
-                emit(ProvisionEvent.Warning("the device does not list ${request.ssid} among the networks it can see"))
-            }
 
-            emit(ProvisionEvent.StoringCredentials(request.ssid))
+            emit(ProvisionEvent.StoringCredentials(target.displayName))
             busyTolerant("storing the network credentials", expiry + 2) {
-                networks.addOrUpdateWifiNetwork(request.ssid, request.passphrase, breadcrumb = 3)
+                when (target) {
+                    is NetworkTarget.Wifi -> networks.addOrUpdateWifiNetwork(target.ssid, target.passphrase, breadcrumb = 3)
+                    is NetworkTarget.Thread -> networks.addOrUpdateThreadNetwork(target.dataset.tlv, breadcrumb = 3)
+                }
             }.orThrowNetwork()
 
             val connectSeconds = networks.connectWindowSeconds()
@@ -566,13 +622,13 @@ class MatterProvisioner(
             // minute to answer, and a run that only reports it afterwards leaves an operator with a silent gap where
             // the screen's progress has to say what is happening; the event has had its own words since it was
             // declared and was never emitted.
-            emit(ProvisionEvent.JoiningNetwork(request.ssid))
+            emit(ProvisionEvent.JoiningNetwork(target.displayName))
             // Some devices drop BLE as they switch radios to associate; a lost link after the command was sent is
             // not a failure, so the result is read tolerantly.
             connect = runCatching {
                 busyTolerant("joining the network", connectSeconds + 5) {
                     networks.connectNetwork(
-                        request.ssid,
+                        target.networkId,
                         breadcrumb = 4,
                         timeout = networks.timeBudget(joining = true),
                     )
@@ -598,19 +654,19 @@ class MatterProvisioner(
             } else {
                 awaitJoinReport(
                     networks,
-                    request.ssid,
+                    target.networkId,
                     joinBudgetSeconds,
                     joinAdvertised,
                     commandAccepted = connect.isSuccess,
                 )
             }
-            val verdict = joinReport?.verdictOn(request.ssid) ?: JoinVerdict.Unanswered
+            val verdict = joinReport?.verdictOn(target.networkId) ?: JoinVerdict.Unanswered
             if (verdict is JoinVerdict.Joined && connect != null && !connect.isSuccess) {
                 emit(
                     ProvisionEvent.Trace(
                         "the command to join was refused (" + connect.describe(NetworkCommissioningStatus::name) +
-                            ") but the device reports itself connected to \"${request.ssid}\"; the attribute is the " +
-                            "later answer and the one that stands",
+                            ") but the device reports itself connected to \"${target.networkId.display}\"; the " +
+                            "attribute is the later answer and the one that stands",
                     ),
                 )
             }
@@ -634,7 +690,7 @@ class MatterProvisioner(
                         "commissioning transaction still open",
                 ),
             )
-            runCatching { networks.removeNetwork(request.ssid) }
+            runCatching { networks.removeNetwork(target.networkId) }
                 .onSuccess {
                     if (!it.isSuccess) {
                         emit(
@@ -651,21 +707,22 @@ class MatterProvisioner(
         // the same string. The two used to be concatenated, which stated the same clause as a question, then as a
         // quotation of the device, then as a certainty, with the driver's raw hex parked in the middle of it.
         when (val verdict = joinVerdict) {
-            is JoinVerdict.Joined -> emit(ProvisionEvent.ConnectedToNetwork(verdict.ssid))
+            is JoinVerdict.Joined -> emit(ProvisionEvent.ConnectedToNetwork(target.displayName))
 
             is JoinVerdict.JoinedElsewhere -> {
-                // The join was asked for on one name and the device is on another. Its scan list said what it could
-                // see and its `Networks` says what it joined; the two are compared here rather than left unspoken
-                // while the finish screen repeats the typed name back as a fact.
+                // The join was asked for on one network and the device is on another. Its scan list said what it
+                // could see and its `Networks` says what it joined; the two are compared here rather than left
+                // unspoken while the finish screen repeats the typed name back as a fact.
                 emit(
                     ProvisionEvent.Warning(
-                        "the join was asked for on \"${verdict.asked}\" and the device reports itself connected to " +
-                            "\"${verdict.connected}\" (§11.9.6.1 `Networks`); the two names are not the same network",
+                        "the join was asked for on \"${verdict.asked.display}\" and the device reports itself " +
+                            "connected to \"${verdict.connected.display}\" (§11.9.6.1 `Networks`); the two are not " +
+                            "the same network",
                     ),
                 )
                 emitJoinReading(joinReport)
                 throw MatterException(
-                    "the device joined \"${verdict.connected}\", not the \"${verdict.asked}\" you asked for",
+                    "the device joined \"${verdict.connected.display}\", not the \"${verdict.asked.display}\" you asked for",
                 )
             }
 
@@ -677,11 +734,11 @@ class MatterProvisioner(
                     // word, exactly as it did before these attributes were read at all. What it cannot do is report
                     // the join as the device's own answer, so the finish screen is told it was not confirmed.
                     joinConfirmed = false
-                    emit(ProvisionEvent.ConnectedToNetwork(request.ssid))
+                    emit(ProvisionEvent.ConnectedToNetwork(target.displayName))
                 } else {
                     emitJoinReading(joinReport)
                     throw MatterException(
-                        giveUpSentence(request.ssid, joinReport, connect, joinBudgetSeconds, joinAdvertised),
+                        giveUpSentence(target, joinReport, connect, joinBudgetSeconds, joinAdvertised),
                     )
                 }
             }
@@ -803,6 +860,41 @@ class MatterProvisioner(
                     movedOrReopenedSession(dialOrder, session, request.passcode, expiry, request.traceMessages)
                 } else {
                     null
+                }
+                // The install rides this commissioning link only where that link still answers. Firmware that
+                // tears its Bluetooth role down with the join does so with a disconnect of its own, and a run
+                // that retransmits into a link the device already dropped spends the fail-safe's MRP budget on
+                // a pipe that will never carry an answer. One read decides: a link that answers it is a link
+                // the install can ride; one that does not has already said so, and the run says why instead of
+                // knocking louder. The read is the same one the device table at the run's head was taken with,
+                // so a device that served it once answers it again unless the link itself is gone.
+                if (staged == null && network == null) {
+                    val linkAnswers = runCatching {
+                        im.readAttribute(
+                            Clusters.ROOT_NODE_ENDPOINT,
+                            Clusters.DESCRIPTOR,
+                            ATTRIBUTE_SERVER_LIST,
+                            timeout = MrpConfig.Observation,
+                        )
+                    }.fold(
+                        onSuccess = { true },
+                        // A device that answers - even with a rejection - has a link that carries the exchange.
+                        // A timeout or a dropped link is the device not answering at all.
+                        onFailure = { error -> error is DeviceReportedException || error is ImRejectedException },
+                    )
+                    if (!linkAnswers) {
+                        emit(
+                            ProvisionEvent.Warning(
+                                "cannot reach the device over the network, and its Bluetooth link " +
+                                    "closed when it joined",
+                            ),
+                        )
+                        throw MatterException(
+                            "cannot reach the device over the network: none of the addresses it named " +
+                                "answered, and its Bluetooth link closed when it joined. Put the phone on " +
+                                "the same Wi-Fi network as the Thread border router and try again",
+                        )
+                    }
                 }
                 val commitment = try {
                     val carrier = ThrowawayCommit(network?.im ?: im, network?.session ?: session, ::emit)
@@ -936,7 +1028,7 @@ class MatterProvisioner(
         var closeAccepted: Boolean? = null
         if (!completed && !request.expireFailsafeNow) {
             held = expiry
-            emit(ProvisionEvent.FailSafeHeld(seconds = expiry, ssid = request.ssid))
+            emit(ProvisionEvent.FailSafeHeld(seconds = expiry, network = request.network.displayName))
         } else if (!completed) {
             val givenUp = runCatching {
                 busyTolerant("expiring the fail-safe", 30) {
@@ -944,7 +1036,7 @@ class MatterProvisioner(
                 }
             }.getOrNull()
             closeAccepted = givenUp?.isSuccess == true
-            emit(ProvisionEvent.FailSafeExpired(accepted = closeAccepted, ssid = request.ssid))
+            emit(ProvisionEvent.FailSafeExpired(accepted = closeAccepted, network = request.network.displayName))
         }
         // What the run left armed, said only by a run that left it armed. A run that committed closed the
         // transaction with `CommissioningComplete` (§11.10.7.3) and a give-up closed it with the zero-second arm
@@ -953,7 +1045,7 @@ class MatterProvisioner(
         held?.let { emit(ProvisionEvent.StageAndHold(failSafeSeconds = it)) }
         return Result(
             session = session,
-            ssid = request.ssid,
+            networkName = request.network.displayName,
             joinConfirmed = joinConfirmed,
             scannedNetworks = found,
             completedCommissioning = completed,
@@ -1595,7 +1687,7 @@ class MatterProvisioner(
      */
     private suspend fun awaitJoinReport(
         networks: NetworkCommissioningClient,
-        ssid: String,
+        requested: NetworkId,
         budgetSeconds: Int,
         advertised: Boolean,
         commandAccepted: Boolean,
@@ -1607,7 +1699,7 @@ class MatterProvisioner(
             // that one ends it only where the command has already claimed the association is over: a device
             // mid-switch keeps reporting the network it is leaving until it is on the one it is joining, and the
             // audit's mistyping case is indistinguishable from that switch until the window has gone.
-            val verdict = report?.verdictOn(ssid)
+            val verdict = report?.verdictOn(requested)
             val final = verdict is JoinVerdict.Joined ||
                 (verdict is JoinVerdict.JoinedElsewhere && commandAccepted)
             if (final || waitedMillis >= budgetSeconds * 1_000L) return report
@@ -1650,20 +1742,29 @@ class MatterProvisioner(
      * it covers a wrong key, and this app used to print the wrong key as the cause of both.
      */
     private fun giveUpSentence(
-        ssid: String,
+        target: NetworkTarget,
         report: DeviceJoinState?,
         connect: CommandStatus?,
         budgetSeconds: Int,
         advertised: Boolean,
-    ): String = when {
-        report != null && report.credentialRefused -> "the device says the password for \"$ssid\" was refused"
-        report != null ->
-            "the device had not finished joining \"$ssid\" in the $budgetSeconds s " +
-                (if (advertised) "it asked for" else "this run allows a device that never said how long it needs")
+    ): String {
+        val network = target.displayName
+        // "Password" is the Wi-Fi run's word; a Thread run's credential is the dataset, and the device's
+        // refusal of it says nothing about a password.
+        val credential = when (target) {
+            is NetworkTarget.Wifi -> "the password for \"$network\""
+            is NetworkTarget.Thread -> "the network credentials for \"$network\""
+        }
+        return when {
+            report != null && report.credentialRefused -> "the device says $credential was refused"
+            report != null ->
+                "the device had not finished joining \"$network\" in the $budgetSeconds s " +
+                    (if (advertised) "it asked for" else "this run allows a device that never said how long it needs")
 
-        else ->
-            "the device refused to join \"$ssid\": " +
-                (connect?.describe(NetworkCommissioningStatus::name) ?: "no answer came back at all")
+            else ->
+                "the device refused to join \"$network\": " +
+                    (connect?.describe(NetworkCommissioningStatus::name) ?: "no answer came back at all")
+        }
     }
 
     private fun CommandStatus.orThrowNetwork() {
@@ -1833,10 +1934,10 @@ sealed class ProvisionEvent {
     data object ScanningNetworks : ProvisionEvent()
     data class NetworksDiscovered(val networks: List<NetworkCommissioningClient.ScanResult>) : ProvisionEvent()
     data object EnablingInterface : ProvisionEvent()
-    data class StoringCredentials(val ssid: String) : ProvisionEvent()
-    data class JoiningNetwork(val ssid: String) : ProvisionEvent()
+    data class StoringCredentials(val network: String) : ProvisionEvent()
+    data class JoiningNetwork(val network: String) : ProvisionEvent()
     data class LinkDroppedWhileJoining(val detail: String) : ProvisionEvent()
-    data class ConnectedToNetwork(val ssid: String) : ProvisionEvent()
+    data class ConnectedToNetwork(val network: String) : ProvisionEvent()
     data class DeviceAtAddress(val addresses: List<String>) : ProvisionEvent()
 
     /** Who the device says it is, as its attestation credentials were read: one line, verdict included. */
@@ -1856,8 +1957,8 @@ sealed class ProvisionEvent {
     data class StageAndHold(val failSafeSeconds: Int) : ProvisionEvent()
 
     /** The run's own commissioning transaction stays open, with the same deadline reading as above. */
-    data class FailSafeHeld(val seconds: Int, val ssid: String) : ProvisionEvent()
-    data class FailSafeExpired(val accepted: Boolean, val ssid: String) : ProvisionEvent()
+    data class FailSafeHeld(val seconds: Int, val network: String) : ProvisionEvent()
+    data class FailSafeExpired(val accepted: Boolean, val network: String) : ProvisionEvent()
     /**
      * The armed window was lengthened in front of the network enable. The two numbers are both in the trail because
      * the shorter one is the deadline the run was planned against, and a commit that arrives late has to be read
@@ -1934,10 +2035,10 @@ sealed class ProvisionEvent {
         ScanningNetworks -> "asking the device to scan for networks"
         is NetworksDiscovered -> "the device sees ${networks.size} networks"
         EnablingInterface -> "enabling the network interface"
-        is StoringCredentials -> "storing credentials for \"$ssid\""
-        is JoiningNetwork -> "joining \"$ssid\"; this can take a minute"
+        is StoringCredentials -> "storing credentials for \"$network\""
+        is JoiningNetwork -> "joining \"$network\"; this can take a minute"
         is LinkDroppedWhileJoining -> "the device dropped BLE while joining ($detail)"
-        is ConnectedToNetwork -> "connected to \"$ssid\""
+        is ConnectedToNetwork -> "connected to \"$network\""
         is DeviceAtAddress -> "the device reports its own address as ${addresses.joinToString(", ")}"
         CompletingCommissioning -> "sending CommissioningComplete"
         is Warning -> "warning: $detail"
@@ -1946,11 +2047,11 @@ sealed class ProvisionEvent {
             "finish commissioning in the commissioner that keeps the device, inside the $failSafeSeconds s this " +
             "device leaves itself open to a new fabric"
         is FailSafeHeld -> "leaving the transaction armed for $seconds s: until then the device belongs to " +
-            "whoever can reach it with the setup code, and after that \"$ssid\" is reverted"
+            "whoever can reach it with the setup code, and after that \"$network\" is reverted"
         is FailSafeExpired -> if (accepted) {
-            "expired the fail-safe: \"$ssid\" is reverted with the transaction it was staged in"
+            "expired the fail-safe: \"$network\" is reverted with the transaction it was staged in"
         } else {
-            "the device refused the zero-second fail-safe, so \"$ssid\" stays staged until the armed timer expires"
+            "the device refused the zero-second fail-safe, so \"$network\" stays staged until the armed timer expires"
         }
         is FailSafeExtended -> "extended the fail-safe from $from s to $to s before the network enable: $reason"
         is AttestationReported -> detail
