@@ -160,7 +160,7 @@ class CommissioningProgressTest {
             ProvisionEvent.CaseEstablished("192.168.5.44", 5540, 0x4444),
             ProvisionEvent.HandoffModeChosen(HandoffMode.ENHANCED, "verifier written"),
             ProvisionEvent.WindowVerified(1, 1, 0xFFF1, 0xFFF1),
-            ProvisionEvent.FailSafeHeld(seconds = 219, ssid = "Lab"),
+            ProvisionEvent.FailSafeHeld(seconds = 219, network = "Lab"),
         )
 
         var progress = RunProgress.starting(commitPlanned = true, handoffPlanned = false)

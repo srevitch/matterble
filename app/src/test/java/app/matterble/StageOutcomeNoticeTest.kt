@@ -497,7 +497,7 @@ class StageOutcomeNoticeTest {
     )
 
     private fun successInfo() = SuccessInfo(
-        ssid = "HomeNet",
+        networkName = "HomeNet",
         completedCommissioning = true,
         deviceSawNetworks = 1,
         storedNetworks = 1,

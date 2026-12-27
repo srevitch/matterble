@@ -109,7 +109,7 @@ class RunAnswerRetirementTest {
                     step = UiStep.PROGRESS,
                     error = null,
                     success = SuccessInfo(
-                        ssid = "HomeNet", completedCommissioning = true, deviceSawNetworks = 2, storedNetworks = 1,
+                        networkName = "HomeNet", completedCommissioning = true, deviceSawNetworks = 2, storedNetworks = 1,
                     ),
                 ),
             ),

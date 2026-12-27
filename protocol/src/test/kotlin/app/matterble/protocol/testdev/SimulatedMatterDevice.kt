@@ -1,6 +1,7 @@
 package app.matterble.protocol.testdev
 
 import app.matterble.protocol.MatterException
+import app.matterble.protocol.cluster.NetworkCommissioningStatus
 import app.matterble.protocol.credentials.FabricMaterial
 import app.matterble.protocol.credentials.MatterCertificates
 import app.matterble.protocol.crypto.DerivedKeys
@@ -23,6 +24,7 @@ import app.matterble.protocol.msg.StatusReport
 import app.matterble.protocol.msg.decodeMessage
 import app.matterble.protocol.msg.decodePacketHeader
 import app.matterble.protocol.msg.encodePacketHeader
+import app.matterble.protocol.thread.ThreadOperationalDataset
 import app.matterble.protocol.tlv.TlvNode
 import app.matterble.protocol.tlv.TlvTag
 import app.matterble.protocol.tlv.TlvTags
@@ -132,6 +134,18 @@ class SimulatedMatterDevice(
     var wifiSsid: String? = null; private set
     var wifiCredentials: ByteArray? = null; private set
     var wifiBreadcrumb: Long = -1; private set
+    /** The Thread operational dataset `AddOrUpdateThreadNetwork` staged, and the extended PAN ID this
+     * device's driver names that network by - the identifier `ConnectNetwork` and `RemoveNetwork` carry
+     * for a Thread network (`GenericNetworkCommissioningThreadDriver.cpp` matches on the extended PAN). */
+    var threadStagedDataset: ByteArray? = null; private set
+    var threadStagedNetworkId: ByteArray? = null; private set
+    var threadBreadcrumb: Long = -1; private set
+    /** The extended PAN ID this device reports itself connected to on Thread, set by a `ConnectNetwork`
+     * whose id matches the staged dataset. */
+    var threadConnectedNetworkId: ByteArray? = null; private set
+    /** The last `RemoveNetwork` this device accepted on a Thread network - the rollback's evidence, in
+     * the raw extended PAN ID the command carried. */
+    var removedThreadNetworkId: ByteArray? = null; private set
     var connectedNetworkId: String? = null; private set
     /** The network configurations this device has staged since its fail-safe was armed. `AddOrUpdateWiFiNetwork`
      * puts one here, `RemoveNetwork` (§5.5.1) takes one away, and an expiry takes the whole list back. */
@@ -188,6 +202,15 @@ class SimulatedMatterDevice(
     /** Firmware with no GeneralDiagnostics cluster: the descriptor omits it and the address read is refused, so
      * the commissioner cannot ask the device where it is. */
     var servesNetworkInterfaces = true
+
+    /**
+     * Stops answering the `Descriptor.ServerList` read once this device has joined its network, while every other
+     * exchange - the address read among them - still gets its answer. The rig the "install has no transport left"
+     * failure is pinned with: the commissioning link goes silent for the one read the run puts to it to test whether
+     * the link is still there, which is exactly what a device that tore its Bluetooth role down with the
+     * association leaves behind.
+     */
+    var dropServerListReadsAfterJoin = false
 
     /**
      * Whether the interface list is delivered as a chunked report: the first `ReportData` carries one interface and
@@ -313,6 +336,12 @@ class SimulatedMatterDevice(
             wifiSsid = null
             wifiCredentials = null
         }
+        if (threadStagedNetworkId != null) {
+            revertedStagedNetwork = true
+            threadStagedNetworkId = null
+            threadStagedDataset = null
+            threadConnectedNetworkId = null
+        }
         revertPendingFabricData()
         breadcrumb = 0
         advertising = true
@@ -371,7 +400,9 @@ class SimulatedMatterDevice(
      * absent until an attempt has actually failed, as the cluster keeps them (`NetworkCommissioningCluster.cpp:284-302`
      * writes the status and the driver's reason into exactly these attributes). */
     var lastNetworkingStatus: Int? = null; private set
-    var lastNetworkId: String? = null; private set
+    /** `LastNetworkID` as the device writes it: the raw identifier bytes - the SSID for Wi-Fi, the
+     * extended PAN ID for Thread - not a rendering of them. */
+    var lastNetworkId: ByteArray? = null; private set
     /** Status the device reports for `RemoveNetwork`. A device that will not give the entry up answers the cluster's
      * own status and keeps what the last attempt staged. */
     var removeStatus: Int = 0
@@ -2032,19 +2063,58 @@ class SimulatedMatterDevice(
                     networkResponse(0)
                 }
             }
+            cluster == CLUSTER_NETWORK && command == 0x03 -> {
+                if (busyReplies > 0) {
+                    busyReplies--
+                    networkResponse(0x9C, "still working on the last command")
+                } else {
+                    // The reference driver answers a dataset it cannot parse, or one that is not
+                    // commissioned, with `OutOfRange` (`GenericNetworkCommissioningThreadDriver.cpp`'s
+                    // `AddOrUpdateNetwork`), so this fixture does the same rather than inventing a status.
+                    val dataset = fields?.byteStringAt(0)
+                    // The Thread command carries two fields - the dataset at 0 and the breadcrumb at 1 -
+                    // where the Wi-Fi command carries three (ssid, credential, breadcrumb).
+                    val breadcrumb = fields?.intAt(1) ?: -1
+                    val parsed = dataset?.let { runCatching { ThreadOperationalDataset.parse(it) }.getOrNull() }
+                    if (dataset == null || parsed == null) {
+                        networkResponse(NetworkCommissioningStatus.OUT_OF_RANGE, "the dataset is not one this driver can stage")
+                    } else {
+                        threadStagedDataset = dataset
+                        threadStagedNetworkId = parsed.extendedPanId
+                        threadBreadcrumb = breadcrumb
+                        networkResponse(0)
+                    }
+                }
+            }
             cluster == CLUSTER_NETWORK && command == 0x04 -> {
                 // §11.9.7.6: an id this device never staged is answered inside the response - `NetworkIdNotFound` -
                 // rather than by a status, while refusing to give up an entry it does hold is the cluster's own
                 // status, and a rollback that the device refused is exactly what the next attempt has to meet.
-                val target = fields?.byteStringAt(0)?.toString(Charsets.UTF_8)
+                val target = fields?.byteStringAt(0)
+                val stagedThread = threadStagedNetworkId
                 when {
-                    target == null || target !in stagedNetworkIds ->
-                        networkResponse(NETWORK_ID_NOT_FOUND, "no stored network \"$target\"")
-                    removeStatus != 0 -> networkResponse(removeStatus, "still holding the staged entry")
+                    target != null && stagedThread != null && target.contentEquals(stagedThread) -> {
+                        if (removeStatus != 0) networkResponse(removeStatus, "still holding the staged entry")
+                        else {
+                            threadStagedNetworkId = null
+                            threadStagedDataset = null
+                            threadConnectedNetworkId = null
+                            removedThreadNetworkId = target
+                            networkResponse(0)
+                        }
+                    }
                     else -> {
-                        stagedNetworkIds.remove(target)
-                        removedNetworkId = target
-                        networkResponse(0)
+                        val ssid = target?.toString(Charsets.UTF_8)
+                        when {
+                            ssid == null || ssid !in stagedNetworkIds ->
+                                networkResponse(NETWORK_ID_NOT_FOUND, "no stored network \"$ssid\"")
+                            removeStatus != 0 -> networkResponse(removeStatus, "still holding the staged entry")
+                            else -> {
+                                stagedNetworkIds.remove(ssid)
+                                removedNetworkId = ssid
+                                networkResponse(0)
+                            }
+                        }
                     }
                 }
             }
@@ -2053,11 +2123,17 @@ class SimulatedMatterDevice(
                     busyReplies--
                     networkResponse(0x9C, "still working on the last command")
                 } else {
-                    val target = fields?.byteStringAt(0)?.toString(Charsets.UTF_8)
+                    val target = fields?.byteStringAt(0)
                     // A refused association leaves the device where it was: the entry stays staged inside the armed
                     // transaction and the refusal is what the state attributes carry afterwards. The one exception is
                     // the supplicant that answers early and associates anyway.
-                    if (connectStatus == 0 || joinRefusedButCompletes) connectedNetworkId = target
+                    val stagedThread = threadStagedNetworkId
+                    if (target != null && stagedThread != null && target.contentEquals(stagedThread)) {
+                        if (connectStatus == 0 || joinRefusedButCompletes) threadConnectedNetworkId = target
+                    } else {
+                        val ssid = target?.toString(Charsets.UTF_8)
+                        if (connectStatus == 0 || joinRefusedButCompletes) connectedNetworkId = ssid
+                    }
                     if (connectStatus != 0) {
                         lastNetworkingStatus = connectStatus
                         lastNetworkId = target
@@ -2197,6 +2273,14 @@ class SimulatedMatterDevice(
         // "looked, found nothing".
         if (eventPaths.isNotEmpty() && !hasEventStore && paths.isEmpty()) {
             respondImStatus(msg, ImStatus.INVALID_ACTION)
+            return
+        }
+        // The rig for "the install has no transport left": once this device has joined, the ServerList read goes
+        // unanswered - the commissioning link is silent for the one question the run asks to learn whether it still
+        // exists - while every other exchange keeps its answer.
+        if (dropServerListReadsAfterJoin && connectedNetworkId != null &&
+            paths.any { (it.intAt(3)?.toInt() ?: -1) == 0x001D && (it.intAt(4)?.toInt() ?: -1) == 0x0001 }
+        ) {
             return
         }
         // A read asking for the interface list is answered as a chunked report when the knob is on: one interface
@@ -2346,13 +2430,18 @@ class SimulatedMatterDevice(
      * [reportsConnectedAs] replaces the first half wholesale, which is how a test makes the reported state disagree
      * with a join command this device accepted.
      */
-    private fun reportedNetworks(): List<Pair<String, Boolean>> {
+    private fun reportedNetworks(): List<Pair<ByteArray, Boolean>> {
+        val out = mutableListOf<Pair<ByteArray, Boolean>>()
         val held = LinkedHashSet<String>()
         reportsConnectedAs?.let { held += it }
         connectedNetworkId?.let { held += it }
         held += stagedNetworkIds
         val connected: Set<String> = (reportsConnectedAs ?: connectedNetworkId)?.let { setOf(it) } ?: emptySet()
-        return held.map { Pair(it, it in connected) }
+        for (id in held) out += id.toByteArray(Charsets.UTF_8) to (id in connected)
+        // The Thread entry rides as the raw extended PAN ID, which is what the device's driver reports
+        // out of `GetNetworks` - not a rendering of it.
+        threadStagedNetworkId?.let { id -> out += id to id.contentEquals(threadConnectedNetworkId) }
+        return out
     }
 
     /** The attributes this device implements; everything else is answered as unsupported. */
@@ -2407,7 +2496,7 @@ class SimulatedMatterDevice(
             w.openContainer(tag, TlvType.ARRAY)
             for ((networkId, connected) in reportedNetworks()) {
                 w.openContainer(TlvTags.anonymous(), TlvType.LIST)
-                w.putByteString(TlvTags.context(0), networkId.toByteArray(Charsets.UTF_8))
+                w.putByteString(TlvTags.context(0), networkId)
                 w.putBool(TlvTags.context(1), connected)
                 w.closeContainer()
             }
@@ -2419,7 +2508,7 @@ class SimulatedMatterDevice(
             w.putUIntWidth(tag, lastNetworkingStatus!!.toLong(), 1)
         }
         cluster == CLUSTER_NETWORK && attribute == 0x0006 && lastNetworkId != null -> { w, tag ->
-            w.putByteString(tag, lastNetworkId!!.toByteArray(Charsets.UTF_8))
+            w.putByteString(tag, lastNetworkId!!)
         }
         cluster == CLUSTER_NETWORK && attribute == 0x0007 && lastConnectErrorValue != null -> { w, tag ->
             w.putIntWidth(tag, lastConnectErrorValue!!, 4)
@@ -2468,7 +2557,9 @@ class SimulatedMatterDevice(
         }
         cluster == CLUSTER_NETWORK && attribute == 0xFFF9 -> { w, tag ->                             // AcceptedCommandList
             w.openContainer(tag, TlvType.ARRAY)
-            for (command in intArrayOf(0x00, 0x02, 0x04, 0x06)) w.putUInt(TlvTags.anonymous(), command.toLong())
+            // 0x03 is `AddOrUpdateThreadNetwork`: this device stages a Thread dataset beside its Wi-Fi
+            // credentials, so the list carries it the way a dual-interface device's does.
+            for (command in intArrayOf(0x00, 0x02, 0x03, 0x04, 0x06)) w.putUInt(TlvTags.anonymous(), command.toLong())
             w.closeContainer()
         }
         // ---- OperationalCredentials (0x003E), the read side of the commissionee role -----------------------------

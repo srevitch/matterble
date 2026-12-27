@@ -123,7 +123,7 @@ class RootScreenTest {
         // An ended run is a fact about the run and not a screen: the run and its ending are one screen now, so what
         // the tab walks away from has to be the outcome the run produced.
         val finished = UiState(
-            success = SuccessInfo(ssid = "HomeNet", completedCommissioning = true, deviceSawNetworks = 2, storedNetworks = 1),
+            success = SuccessInfo(networkName = "HomeNet", completedCommissioning = true, deviceSawNetworks = 2, storedNetworks = 1),
             tab = MainTab.SETTINGS,
         )
         assertFalse("a scan in mid-air is not an ended run", pressEndsSettledRun(scanning, MainTab.COMMISSIONING))

@@ -6,10 +6,12 @@ import app.matterble.protocol.im.ImCodec
 import app.matterble.protocol.msg.ImRejectedException
 import app.matterble.protocol.msg.ImStatus
 import app.matterble.protocol.msg.MrpConfig
+import app.matterble.protocol.thread.ThreadOperationalDataset
 import app.matterble.protocol.tlv.TlvNode
 import app.matterble.protocol.tlv.TlvTags
 import app.matterble.protocol.tlv.TlvType
 import app.matterble.protocol.tlv.TlvWriter
+import app.matterble.protocol.toHex
 
 /**
  * The clusters this app needs, with the command codes, field tags and enumerations of the ZCL data
@@ -243,14 +245,81 @@ data class CommandStatus(
 }
 
 /**
+ * A network identifier exactly as the device's own cluster carries it: the raw bytes of a `Networks`
+ * entry and of the `ConnectNetwork`/`RemoveNetwork` commands. For a Wi-Fi network those are the
+ * SSID's bytes; for Thread they are the 8-byte extended PAN ID - the reference driver matches a
+ * network id by extended PAN ID and reports the same bytes back out of `GetNetworks`
+ * (`GenericNetworkCommissioningThreadDriver.cpp`), so a verdict compares bytes and never a rendering.
+ *
+ * [display] is the form the trail quotes: the bytes as text when they are text (a Wi-Fi SSID), hex
+ * otherwise (a Thread extended PAN). The two readings never meet in a verdict - that compares
+ * [bytes] - and an extended PAN that happens to be valid UTF-8 would merely read as odd text.
+ */
+class NetworkId(val bytes: ByteArray) {
+    override fun equals(other: Any?): Boolean = other is NetworkId && bytes.contentEquals(other.bytes)
+    override fun hashCode(): Int = bytes.contentHashCode()
+    override fun toString(): String = display
+
+    /** The bytes as text when they are valid UTF-8 (a Wi-Fi SSID), hex otherwise (a Thread extended PAN). */
+    val display: String
+        get() = if (bytes.isTextual()) String(bytes, Charsets.UTF_8) else bytes.toHex()
+
+    companion object {
+        /** The identifier a Wi-Fi network is named by: the SSID's UTF-8 bytes. */
+        fun ofSsid(ssid: String): NetworkId = NetworkId(ssid.toByteArray(Charsets.UTF_8))
+    }
+}
+
+/** Whether these bytes are valid UTF-8 text: decode and re-encode, and compare. */
+private fun ByteArray.isTextual(): Boolean =
+    String(this, Charsets.UTF_8).toByteArray(Charsets.UTF_8).contentEquals(this)
+
+/**
+ * The network a run asks the device to join, in the form the device's own driver expects it. The
+ * commissioner's staging loop branches on this: Wi-Fi credentials go through `AddOrUpdateWiFiNetwork`
+ * and a Thread dataset through `AddOrUpdateThreadNetwork`, and the identifier each driver names its
+ * network by ([networkId]) is what `ConnectNetwork`, `RemoveNetwork` and the `Networks` attribute
+ * carry - the SSID's bytes for Wi-Fi, the extended PAN for Thread.
+ */
+sealed interface NetworkTarget {
+    /** The network's name for the trail and the finish screen: the SSID, or the Thread network name. */
+    val displayName: String
+
+    /** The identifier the device names this network by, as its cluster carries it. */
+    val networkId: NetworkId
+
+    /** A Wi-Fi network: staged with `AddOrUpdateWiFiNetwork`, named by its SSID. */
+    data class Wifi(
+        val ssid: String,
+        val passphrase: String,
+        /** True when the SSID is not broadcast; the device is still told to join it by name. */
+        val hidden: Boolean = false,
+    ) : NetworkTarget {
+        override val displayName: String get() = ssid
+        override val networkId: NetworkId get() = NetworkId.ofSsid(ssid)
+    }
+
+    /**
+     * A Thread network: staged with `AddOrUpdateThreadNetwork` carrying the border router's active
+     * operational dataset, named by its 8-byte extended PAN ID.
+     */
+    data class Thread(val dataset: ThreadOperationalDataset) : NetworkTarget {
+        override val displayName: String get() = dataset.networkName
+        override val networkId: NetworkId get() = NetworkId(dataset.extendedPanId)
+    }
+}
+
+/**
  * What the device reports about the association it was asked to make, read out of the attributes that carry state
  * rather than out of the answer to the command that asked for it: `Networks` (§11.9.6.1) for the network it is on,
  * and `LastNetworkingStatus`/`LastNetworkID`/`LastConnectErrorValue` (§11.9.6.7) for why the last attempt failed.
- * For a Wi-Fi device the struct's id field is the SSID itself - the reference driver takes the SSID as the network
- * identity when credentials are staged and reports the same string back out of `GetNetworks`
- * (`NetworkCommissioningWiFiDriver.cpp`) - so a name in [connectedNetworkIds] is the device naming the network it
- * joined. That is the sentence a join has to be judged against: a `ConnectNetwork` reply says what the device
- * answered at one instant, and an association that answers early and completes later changes only these attributes.
+ * The struct's id field is the network's identity in the form its driver names it: the SSID itself for a Wi-Fi
+ * device - the reference driver takes the SSID as the network identity when credentials are staged and reports the
+ * same string back out of `GetNetworks` (`NetworkCommissioningWiFiDriver.cpp`) - and the 8-byte extended PAN ID for
+ * a Thread device (`GenericNetworkCommissioningThreadDriver.cpp` matches and reports the extended PAN), so an entry
+ * in [connectedNetworkIds] is the device naming the network it joined. That is the sentence a join has to be judged
+ * against: a `ConnectNetwork` reply says what the device answered at one instant, and an association that answers
+ * early and completes later changes only these attributes.
  *
  * The Wi-Fi diagnostics cluster (0x0036) is deliberately not read here: it publishes link statistics - BSSID, security
  * type, channel, RSSI, packet counters (`data_model/1.4/clusters/DiagnosticsWiFi.xml`) - and not a join verdict, and
@@ -259,11 +328,11 @@ data class CommandStatus(
  */
 data class DeviceJoinState(
     /** The networks the device reports itself connected to, in the order it reports them. */
-    val connectedNetworkIds: List<String>,
+    val connectedNetworkIds: List<NetworkId>,
     /** `LastNetworkingStatus`, as the number the device wrote; null when it publishes none. */
     val lastNetworkingStatus: Int?,
     /** `LastNetworkID`: the network that last status belongs to. */
-    val lastNetworkId: String?,
+    val lastNetworkId: NetworkId?,
     /** `LastConnectErrorValue`: a driver passthrough with no numbering (§11.9.6.7), so it stays raw. */
     val lastConnectErrorValue: Long?,
 ) {
@@ -330,14 +399,14 @@ data class DeviceJoinState(
  */
 sealed class JoinVerdict {
     /** The device reports itself connected to the network that was asked for. */
-    data class Joined(val ssid: String) : JoinVerdict()
+    data class Joined(val network: NetworkId) : JoinVerdict()
 
     /**
      * The device reports itself connected - to something else. This is the one case where the device contradicts a
      * join it has just accepted a command for, and it is a fact about the request (the name given is not the name
      * the device holds), not a fact about the radio.
      */
-    data class JoinedElsewhere(val asked: String, val connected: String) : JoinVerdict()
+    data class JoinedElsewhere(val asked: NetworkId, val connected: NetworkId) : JoinVerdict()
 
     /** The device answered and says it is on no network at all: the association did not happen. */
     data object StillNotJoined : JoinVerdict()
@@ -351,9 +420,9 @@ sealed class JoinVerdict {
  * more than one network, being among them is the join having happened; the first name is what a mismatch quotes,
  * because a device holding two associations has not contradicted the request in a way one name can settle.
  */
-fun DeviceJoinState.verdictOn(requestedSsid: String): JoinVerdict = when {
-    connectedNetworkIds.any { it == requestedSsid } -> JoinVerdict.Joined(requestedSsid)
-    connectedNetworkIds.isNotEmpty() -> JoinVerdict.JoinedElsewhere(requestedSsid, connectedNetworkIds.first())
+fun DeviceJoinState.verdictOn(requested: NetworkId): JoinVerdict = when {
+    connectedNetworkIds.any { it == requested } -> JoinVerdict.Joined(requested)
+    connectedNetworkIds.isNotEmpty() -> JoinVerdict.JoinedElsewhere(requested, connectedNetworkIds.first())
     else -> JoinVerdict.StillNotJoined
 }
 
@@ -370,7 +439,7 @@ class NetworkCommissioningClient(private val im: ImClient, private val endpoint:
     data class ScanResult(val security: Int, val ssid: String, val channel: Int, val band: Int, val rssi: Int)
 
     /** The `Networks` attribute: a stored network and whether the device is connected to it. */
-    data class StoredNetwork(val networkId: String, val connected: Boolean)
+    data class StoredNetwork(val networkId: NetworkId, val connected: Boolean)
 
     /**
      * Response budget for a long-running command, taken from the device's own `ScanMaxTimeSeconds` (0x0002) or
@@ -452,26 +521,50 @@ class NetworkCommissioningClient(private val im: ImClient, private val endpoint:
         ).let { commandStatus(it) }
     }
 
-    /** `ConnectNetwork` (0x06): joins the stored network. The reply can take tens of seconds. */
-    suspend fun connectNetwork(networkId: String, breadcrumb: Long = 4, timeout: MrpConfig = MrpConfig.LongRunning): CommandStatus =
+    /**
+     * `AddOrUpdateThreadNetwork` (0x03): stores the border router's active operational dataset without
+     * connecting. The dataset travels as it arrived - the device's own OpenThread stack parses the
+     * TLVs, and this client's job is to carry the bytes the user's border router produced.
+     */
+    suspend fun addOrUpdateThreadNetwork(dataset: ByteArray, breadcrumb: Long = 3): CommandStatus {
+        require(dataset.isNotEmpty() && dataset.size <= ThreadOperationalDataset.MAX_LENGTH) {
+            "the dataset is ${dataset.size} bytes; the command carries 1..${ThreadOperationalDataset.MAX_LENGTH}"
+        }
+        return im.invoke(
+            endpoint,
+            Clusters.NETWORK_COMMISSIONING,
+            COMMAND_ADD_OR_UPDATE_THREAD_NETWORK,
+            fields = {
+                putByteString(TlvTags.context(0), dataset)
+                putUIntWidth(TlvTags.context(1), breadcrumb, 8)
+            },
+        ).let { commandStatus(it) }
+    }
+
+    /**
+     * `ConnectNetwork` (0x06): joins the stored network. The reply can take tens of seconds. The
+     * identifier is the raw bytes the device names the network by - the SSID for Wi-Fi, the extended
+     * PAN for Thread - not a rendering of it.
+     */
+    suspend fun connectNetwork(networkId: NetworkId, breadcrumb: Long = 4, timeout: MrpConfig = MrpConfig.LongRunning): CommandStatus =
         im.invoke(
             endpoint,
             Clusters.NETWORK_COMMISSIONING,
             COMMAND_CONNECT_NETWORK,
             timeout = timeout,
             fields = {
-                putByteString(TlvTags.context(0), networkId.toByteArray(Charsets.UTF_8))
+                putByteString(TlvTags.context(0), networkId.bytes)
                 putUIntWidth(TlvTags.context(1), breadcrumb, 8)
             },
         ).let { commandStatus(it) }
 
     /** `RemoveNetwork` (0x04): drops a stored network, used to undo a half-finished attempt. */
-    suspend fun removeNetwork(networkId: String): CommandStatus =
+    suspend fun removeNetwork(networkId: NetworkId): CommandStatus =
         im.invoke(
             endpoint,
             Clusters.NETWORK_COMMISSIONING,
             COMMAND_REMOVE_NETWORK,
-            fields = { putByteString(TlvTags.context(0), networkId.toByteArray(Charsets.UTF_8)) },
+            fields = { putByteString(TlvTags.context(0), networkId.bytes) },
         ).let { commandStatus(it) }
 
     /** Enables the network interface; devices that gate connection on it refuse `ConnectNetwork` otherwise. */
@@ -487,8 +580,8 @@ class NetworkCommissioningClient(private val im: ImClient, private val endpoint:
     /** The entries of a `Networks` report, parsed out of a value that may not carry the attribute at all. */
     private fun networkInfoEntries(value: TlvNode?): List<StoredNetwork> =
         value?.children.orEmpty().mapNotNull { entry ->
-            val id = entry.byteStringAt(0)?.toString(Charsets.UTF_8) ?: return@mapNotNull null
-            StoredNetwork(networkId = id, connected = entry.child(1)?.boolean ?: false)
+            val id = entry.byteStringAt(0) ?: return@mapNotNull null
+            StoredNetwork(networkId = NetworkId(id), connected = entry.child(1)?.boolean ?: false)
         }
 
     /**
@@ -511,7 +604,9 @@ class NetworkCommissioningClient(private val im: ImClient, private val endpoint:
         }.getOrNull() ?: return null
         val networks = networkInfoEntries(values[ATTRIBUTE_NETWORKS]?.data)
         val status = values[ATTRIBUTE_LAST_NETWORKING_STATUS]?.data?.int?.toInt()
-        val networkId = values[ATTRIBUTE_LAST_NETWORK_ID]?.data?.text
+        // LastNetworkID is an octet string, so its bytes are the identifier - reading it as text
+        // would lose a Thread extended PAN to replacement characters.
+        val networkId = values[ATTRIBUTE_LAST_NETWORK_ID]?.data?.bytes?.let { NetworkId(it) }
         val error = values[ATTRIBUTE_LAST_CONNECT_ERROR_VALUE]?.data?.int
         if (networks.isEmpty() && status == null && networkId == null && error == null) return null
         return DeviceJoinState(
@@ -550,6 +645,9 @@ class NetworkCommissioningClient(private val im: ImClient, private val endpoint:
 
         /** FeatureMap bit 0 is the Wi-Fi feature of the NetworkCommissioning cluster. */
         const val WIFI_FEATURE_BIT = 0x1L
+
+        /** FeatureMap bit 1 is the Thread feature of the NetworkCommissioning cluster. */
+        const val THREAD_FEATURE_BIT = 0x2L
     }
 }
 
@@ -643,6 +741,9 @@ fun ImRejectedException.readable(): String = "${ImStatus.name(status)} (0x${stat
 
 /** Whether the device implements Wi-Fi provisioning, from the `FeatureMap`. */
 fun supportsWifi(featureMap: Long?): Boolean = featureMap != null && featureMap and NetworkCommissioningClient.WIFI_FEATURE_BIT != 0L
+
+/** Whether the device implements Thread provisioning, from the `FeatureMap`. */
+fun supportsThread(featureMap: Long?): Boolean = featureMap != null && featureMap and NetworkCommissioningClient.THREAD_FEATURE_BIT != 0L
 
 /**
  * Turns an interaction-model invocation into a cluster response. A command the device rejected at the

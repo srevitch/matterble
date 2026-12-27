@@ -359,7 +359,7 @@ class SuccessCardTest {
         HandoffRecordView.parse(record().raw.replace(Regex("\"qrCode\"\\s*:\\s*\"[^\"]*\"\\s*,\\s*\\n"), ""))
 
     private fun successInfo() = SuccessInfo(
-        ssid = "VISIONNET-INFRA",
+        networkName = "VISIONNET-INFRA",
         completedCommissioning = true,
         deviceSawNetworks = 2,
         storedNetworks = 1,

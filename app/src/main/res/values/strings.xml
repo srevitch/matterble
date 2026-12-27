@@ -66,6 +66,18 @@
     <!-- Step 3: Wi-Fi form -->
     <string name="title_wifi">Wi-Fi network</string>
     <string name="body_wifi">The device will join this network. The password never leaves this phone except inside the provisioning command.</string>
+    <string name="title_thread">Thread network</string>
+    <string name="body_thread">The device will join this Thread network. The dataset never leaves this phone except inside the provisioning command.</string>
+    <string name="option_network_wifi">Wi-Fi</string>
+    <string name="option_network_thread">Thread</string>
+    <string name="label_thread_dataset">Thread operational dataset</string>
+    <string name="hint_thread_dataset">Paste the dataset your border router exported</string>
+    <string name="note_thread_dataset_source">From your border router: ot-ctl dataset active -x prints the dataset, and the OTBR REST API\'s /node/dataset/active returns it. Hex, base64, or a JSON dataset field are all read.</string>
+    <string name="thread_summary_network">Thread network \"%1$s\" · channel %2$s</string>
+    <string name="thread_summary_ids">PAN ID %1$s · ext PAN ID %2$s · network key %3$s…</string>
+    <string name="thread_note_no_channel">This dataset names no channel; the device will find the network by scanning, or refuse the dataset if its stack insists on one.</string>
+    <string name="thread_note_pending">This dataset carries a pending timestamp and no active timestamp: it has not taken effect on the border router\'s network yet.</string>
+    <string name="error_thread_dataset_missing">Paste the Thread dataset your border router exported.</string>
     <string name="notice_stored_saved">Saved. The password sits in this app\'s own storage on this phone until something overwrites it.</string>
     <string name="notice_stored_replaced">Saved over the network this phone had kept.</string>
     <string name="notice_stored_loaded">Loaded what this phone keeps. Country code and device location kept their own values.</string>
